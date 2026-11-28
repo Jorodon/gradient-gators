@@ -1,6 +1,6 @@
 # Offline verification
 
-Verification date: 2026-11-15. These checks cover reference code and saved-data compatibility; they do not certify a completed Streamlit application or completed primary research.
+Reference verification date: 2026-11-15. These checks cover reference code and saved-data compatibility; they do not certify a completed Streamlit application or completed primary research. See the [integration acceptance receipt](../../docs/research/dashboard/acceptance.json) for the reviewed application version, release reconciliation and check results. Browser QA evidence is recorded separately from automated checks.
 
 | Check | Result |
 |---|---|
@@ -29,4 +29,4 @@ The bundle folder above is an internal manifest ID, not a prescribed GitHub rele
 
 The recurrent tests use invented inputs, including a 65,000-entry synthetic case-index inventory. They do not use primary policy outcomes. Saved replay checks validate stored states, events, hashes and joins without simulator or model execution. The exporter forwards authoritative producer statistics; transport acceptance is not an independent raw-episode statistical recomputation.
 
-Still required after integration: Streamlit browser/selection/filter/export agreement, real completed-primary release reconciliation, and final research interpretation. Existing missing-world/error messages must remain visible. `source_provenance.json` fingerprints the verified code/documentation tree and excludes itself.
+Integration acceptance additionally covers Streamlit selection/filter/export agreement and completed-primary release reconciliation. Use the acceptance receipt's recorded status for each check; this reference table does not establish those outcomes. Final research interpretation remains a separate review. Missing-world/error messages must remain visible. `source_provenance.json` fingerprints the verified code/documentation tree and excludes itself.

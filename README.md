@@ -67,16 +67,19 @@ pip install -r requirements.txt
 
 ## Dashboard
 
-Run the Streamlit proof-of-concept dashboard from the project root:
+Run the Streamlit research dashboard from the project root:
 
 ```bash
-streamlit run dashboard.py
+python -m streamlit run dashboard.py
 ```
 
-The dashboard starts in mock-data mode. Select `PILOT DATA` in the sidebar to
-load real experiment artifacts, or set `GATOR_DASHBOARD_DATA_DIR` before
-launching Streamlit.
+The dashboard starts in mock-data mode. Select `SAVED RESULTS` in the sidebar
+and choose the common release extraction folder, or set
+`GATOR_DASHBOARD_DATA_DIR` before launching Streamlit. Numerical results work
+without worlds; recorded map playback requires the matching world assets.
+Keep downloaded releases out of Git.
 
-## Current Status
-
-The project is currently in the initial planning and environment-development phase.
+See the [dashboard integration guide](docs/research/dashboard/integration.md)
+for loading, result scopes and exports, and the
+[acceptance receipt](docs/research/dashboard/acceptance.json) for performed
+checks and their limits.

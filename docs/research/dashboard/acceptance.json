@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "verified_date": "2026-11-27",
+  "status": "passed",
+  "baseline_commit": "0fb68b35b0337b4bc4b326bd4dbaad9c8d105911",
+  "implementation_sha256": {
+    "src/evaluation/dashboard_app.py": "ce11a02e29b4cb604e7a883704bec805a874e494846a1972d87a9d6d154142ac",
+    "src/evaluation/dashboard_data.py": "eb2ca4c71425a2ce8949fceca492a8571fc0cc10253d10327f1385b5405e3fd6",
+    "src/evaluation/dashboard_evidence.py": "b6bf5c355b5652557da085177f09ba855ad5438fba61224b47eca9acdf04e21b"
+  },
+  "software": {
+    "streamlit": "1.67.0",
+    "pandas": "3.1.1",
+    "pytest": "9.2.0"
+  },
+  "checks": {
+    "dashboard_tests": 104,
+    "reference_tests": 78,
+    "skipped": 0,
+    "javascript_player": "passed",
+    "saved_release_audit": "passed",
+    "source_switch_refresh_relocation": "passed",
+    "missing_and_unsupported_evidence": "passed"
+  },
+  "cohorts": {
+    "historical": {
+      "bundle_id": "dashboard_recorded_results_v1",
+      "source_identity": "bundle:dashboard_recorded_results_v1:dashboard_recorded_results_v1:0536f70960b61e06222677d551a7412765db97bc2f25f823742dae9e4115ddf5",
+      "bindings": 36,
+      "distinct_worlds": 7,
+      "result_rows": 25,
+      "scientific_evaluations": 3500
+    },
+    "recurrent": {
+      "bundle_id": "recurrent_ppo_frozen_protocol_v1_results",
+      "source_identity": "bundle:recurrent_ppo_frozen_protocol_v1_results:recurrent_ppo_frozen_protocol_v1_results:f4720970495d54415cd5fece350612719483680d8ae9f6ab2e919423869ceb94",
+      "bindings": 100,
+      "distinct_worlds": 44,
+      "result_rows": 325,
+      "scientific_evaluations": 65000,
+      "validated_learning_points": 175,
+      "validated_final_reward_condition_means_and_sample_sds": 25
+    }
+  },
+  "browser": {
+    "date": "2026-11-27",
+    "verified_app_sha256": "f2c22fcb587b43a16b5afa40f7e6f6d8156954aff2a4786bf33df9e73c83471a",
+    "scope": [
+      "filtered metrics",
+      "learning curves",
+      "playback and episode reset",
+      "WAIT",
+      "invalid move",
+      "synthetic death on goal"
+    ]
+  },
+  "limitations": [
+    "Saved evidence only; no training, policy execution or original artifact changes.",
+    "Browser checks cover representative states. All 136 replay bindings were checked automatically.",
+    "Normalized development records have no replay transport; measured supported bundles retain playback.",
+    "Synthetic cases check software behavior and are not scientific observations."
+  ]
+}
