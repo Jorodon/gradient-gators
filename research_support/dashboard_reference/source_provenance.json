@@ -1,6 +1,6 @@
 {
   "schema_version": "dashboard_reference_source_provenance_v4",
-  "prepared_utc": "2026-11-27T20:46:08.861306+00:00",
+  "prepared_utc": "2026-11-28T15:42:50.172071+00:00",
   "base_repository": "https://github.com/Jorodon/gradient-gators",
   "base_revision": "0fb68b35b0337b4bc4b326bd4dbaad9c8d105911",
   "scope": "Verified combined research_support/dashboard_reference and docs/research/dashboard tree, excluding this manifest.",
@@ -33,8 +33,8 @@
     },
     {
       "path": "docs/research/dashboard/acceptance.json",
-      "bytes": 2512,
-      "sha256": "450431379906dc15a09b15fe0422611bb75ec7198728312199bad46250f3e629"
+      "bytes": 2558,
+      "sha256": "0bc8a91b89d1a74acedbb1f5da06e08be617b1e27a17e783a5dd7b7037b273f4"
     },
     {
       "path": "docs/research/dashboard/integration.md",

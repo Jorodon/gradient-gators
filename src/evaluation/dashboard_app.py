@@ -1249,7 +1249,7 @@ def _render_result_condition(st, artifacts, records: list[dict], role: str) -> d
         }
         for entry in summary
     ])
-    st.dataframe(table, use_container_width=True, hide_index=True)
+    st.dataframe(table, width="stretch", hide_index=True)
     st.caption(
         "Success rate = successes / completed episodes. Safe success rate = "
         "successes taking no damage / completed episodes. A rate is shown only "
@@ -1279,7 +1279,7 @@ def _render_result_condition(st, artifacts, records: list[dict], role: str) -> d
         }
         for row in seed_rows
     ])
-    st.dataframe(seed_table, use_container_width=True, hide_index=True)
+    st.dataframe(seed_table, width="stretch", hide_index=True)
 
     seed_counts = {entry["reward"]: entry["seeds"] for entry in summary}
     single_seed = sorted(
@@ -1328,7 +1328,7 @@ def _render_result_condition(st, artifacts, records: list[dict], role: str) -> d
                 row[label] = _format_measure(sum(present) / len(present), unit)
         safety_rows.append(row)
     safety_table = pd.DataFrame(safety_rows)
-    st.dataframe(safety_table, use_container_width=True, hide_index=True)
+    st.dataframe(safety_table, width="stretch", hide_index=True)
     st.caption(
         "Deaths and timeouts are totals over the condition shown against "
         "completed episodes. Damage and invalid-move figures are means across "
@@ -1446,7 +1446,7 @@ def _render_robustness(st, artifacts) -> dict:
 
     st.markdown("**Success by condition**")
     view["tables"]["condition_rates"] = pd.DataFrame(rows)
-    st.dataframe(view["tables"]["condition_rates"], use_container_width=True, hide_index=True)
+    st.dataframe(view["tables"]["condition_rates"], width="stretch", hide_index=True)
     st.caption(
         "Success rate is successes over expected cases, and is blank unless the "
         "condition was evaluated to its full prescribed size - missing is not "
@@ -1473,7 +1473,7 @@ def _render_robustness(st, artifacts) -> dict:
             }
             for item in assessed
         ])
-    st.dataframe(view["tables"]["model_qualification"], use_container_width=True, hide_index=True)
+    st.dataframe(view["tables"]["model_qualification"], width="stretch", hide_index=True)
 
     st.markdown("**Reward family qualification**")
     view["tables"]["family_qualification"] = pd.DataFrame([
@@ -1486,7 +1486,7 @@ def _render_robustness(st, artifacts) -> dict:
             }
             for item in families
         ])
-    st.dataframe(view["tables"]["family_qualification"], use_container_width=True, hide_index=True)
+    st.dataframe(view["tables"]["family_qualification"], width="stretch", hide_index=True)
 
     comparisons = [item for item in (results.get("comparisons") or ())
                    if item.get("role") == "FINAL_OOD_COMBINED"]
@@ -1510,7 +1510,7 @@ def _render_robustness(st, artifacts) -> dict:
                 }
                 for item in comparisons
             ])
-        st.dataframe(view["tables"]["comparisons"], use_container_width=True, hide_index=True)
+        st.dataframe(view["tables"]["comparisons"], width="stretch", hide_index=True)
         pairs = []
         for item in comparisons:
             for index, pair in enumerate(item.get("pairs", item.get("paired_differences", []))):
@@ -1523,7 +1523,7 @@ def _render_robustness(st, artifacts) -> dict:
         if pairs:
             st.markdown("**Saved paired-seed differences**")
             view["tables"]["paired_seed_differences"] = pd.DataFrame(pairs)
-            st.dataframe(view["tables"]["paired_seed_differences"], use_container_width=True, hide_index=True)
+            st.dataframe(view["tables"]["paired_seed_differences"], width="stretch", hide_index=True)
         st.caption(
             "Paired over trained model seeds, which are the independent "
             "replicates; episodes and repeated scenarios are not. Intervals and "
@@ -2104,7 +2104,7 @@ def _render_dashboard() -> None:
     with safety_right:
         st.subheader("Episode records")
         displayed_table = selected_table(filtered)
-        st.dataframe(displayed_table, use_container_width=True, hide_index=True)
+        st.dataframe(displayed_table, width="stretch", hide_index=True)
 
     displayed_views["results"] = _render_results(st, artifacts, filtered)
 
@@ -2160,7 +2160,7 @@ def _render_dashboard() -> None:
                     if selection.has_eligible_cases:
                         st.dataframe(
                             selection.selected,
-                            use_container_width=True,
+                            width="stretch",
                             hide_index=True,
                         )
                     else:

@@ -203,17 +203,14 @@ def test_saved_dashboard_switching_bundle_resets_available_selector_values():
 
 def test_frozen_release_defaults_to_a_compatible_endpoint_when_available():
     """Loads frozen cohort w/o selecting an empty checkpoint scope."""
-    root = Path("docs/research/dashboard/downloaded_releases")
-    if not (root / "recurrent_ppo_frozen_protocol_v1_results").exists():
+    root = Path(
+        "docs/research/dashboard/downloaded_releases/"
+        "recurrent_ppo_frozen_protocol_v1_results"
+    )
+    if not root.exists():
         pytest.skip("Published recurrent results bundle not downloaded")
 
     app = run_saved_dashboard(str(root))
-    source_option = (
-        "Saved results: recurrent_ppo_frozen_protocol_v1_results "
-        "(recurrent_ppo_frozen_protocol_v1_results)"
-    )
-    source_selector = next(item for item in app.selectbox if source_option in item.options)
-    source_selector.set_value(source_option).run()
 
     assert not app.exception
     endpoint = next(
