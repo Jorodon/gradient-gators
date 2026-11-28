@@ -7,6 +7,9 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import zipfile
+from tempfile import TemporaryDirectory
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
 
 
 def digest(path):
@@ -19,6 +22,10 @@ def safe_name(value):
         raise ValueError('Expected a portable relative path')
     if PurePosixPath(value).is_absolute() or any(p in ('', '.', '..') for p in value.split('/')):
         raise ValueError('Unsafe relative path')
+    for part in value.split('/'):
+        if (part.endswith((' ', '.')) or re.search(r'[<>"|?*\x00-\x1f]', part)
+                or re.fullmatch(r'CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]', part.split('.')[0], re.IGNORECASE)):
+            raise ValueError('Path is not portable to Windows')
     return value
 
 
@@ -61,6 +68,7 @@ def verify_assets(manifest, assets_root):
                 raise ValueError('Duplicate ZIP member')
             if '/' in safe_name(entry['top_level_folder']):
                 raise ValueError('Archive root must be one folder name')
+            paths = {}
             for item in entries:
                 name = item.filename.removesuffix('/') if item.is_dir() else item.filename
                 safe_name(name)
@@ -68,10 +76,116 @@ def verify_assets(manifest, assets_root):
                     raise ValueError('ZIP symbolic links are not supported')
                 if name != entry['top_level_folder'] and not name.startswith(entry['top_level_folder'] + '/'):
                     raise ValueError('Unexpected ZIP top-level directory')
+                # Folder spelling must also be unambiguous on case-insensitive filesystems
+                parts = name.split('/')
+                for index in range(len(parts)):
+                    member_path = '/'.join(parts[:index + 1])
+                    identity = (member_path, index < len(parts) - 1 or item.is_dir())
+                    if paths.setdefault(member_path.casefold(), identity) != identity:
+                        raise ValueError('Conflicting ZIP paths')
             if archive.testzip() is not None:
                 raise ValueError('ZIP member integrity failed')
         verified.append(dict(filename=entry['filename'], sha256=entry['sha256'], files=len(names)))
     return verified
+
+
+# --- DASHBOARD DOWNLOADS --- #
+
+def published_manifests(studies_root: str | Path) -> dict[str, Path]:
+    '''
+    Finds published studies using the repository publication manifests.
+    '''
+    studies = {}
+    for path in sorted(Path(studies_root).glob("*/publication_manifest.json")):
+        manifest = json.loads(path.read_text(encoding="utf-8-sig"))
+        if manifest.get("publication", {}).get("status") != "published":
+            continue
+        manifest = load_manifest(path)
+        study_id = manifest["study_id"]
+        if study_id in studies:
+            raise ValueError(f"Duplicate published study: {study_id}")
+        studies[study_id] = path
+    return studies
+
+
+def _check_existing_bundle(staged: Path, destination: Path) -> None:
+    '''
+    Reuses matching downloads without replacing files that differ from the release.
+    '''
+    if not destination.exists() and not destination.is_symlink():
+        return
+    files = [path for path in staged.rglob("*") if path.is_file()]
+    if (destination.is_symlink() or not destination.is_dir()
+            or any(path.is_symlink() for path in destination.rglob("*"))
+            or {path.relative_to(staged) for path in files}
+            != {path.relative_to(destination) for path in destination.rglob("*") if path.is_file()}
+            or any(digest(path) != digest(destination / path.relative_to(staged)) for path in files)):
+        raise ValueError(f"Existing bundle differs from the release: {destination.name}. Choose another download directory.")
+
+
+def download_dashboard(manifest_path: str | Path, releases_root: str | Path, include_worlds: bool = False) -> Path:
+    '''
+    Downloads verified results and optional worlds for the existing dashboard loader.
+    '''
+    manifest = load_manifest(manifest_path)
+    if manifest.get("publication", {}).get("status") != "published":
+        raise ValueError("Only published studies can be downloaded")
+    bundles = [manifest["dashboard"]["results_bundle"]]
+    if include_worlds and manifest["dashboard"].get("worlds_bundle"):
+        bundles.append(manifest["dashboard"]["worlds_bundle"])
+    assets = []
+    repository_url = manifest["repository"]["url"].rstrip("/")
+    for bundle in dict.fromkeys(bundles):
+        matches = [entry for entry in manifest["assets"] if entry["top_level_folder"] == bundle]
+        if len(matches) != 1:
+            raise ValueError(f"Expected one published asset for bundle: {bundle}")
+        entry = matches[0]
+        url = entry.get("download_url", "")
+        parsed = urlparse(url)
+        if (parsed.scheme != "https" or parsed.netloc != "github.com"
+                or not url.startswith(repository_url + "/releases/download/")):
+            raise ValueError("Expected a published GitHub release download URL")
+        assets.append(entry)
+
+    if not str(releases_root).strip():
+        raise ValueError("Enter a common release directory before downloading")
+    root = Path(releases_root).expanduser().resolve()
+    if (root / "bundle_manifest.json").exists() or (root / "normalized_studies.json").exists():
+        raise ValueError("Choose the common release directory, not an individual results bundle")
+    root.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".dashboard-download-", dir=root) as temporary:
+        stage = Path(temporary)
+        # All selected assets are verified before any bundle becomes visible to the loader
+        for entry in assets:
+            request = Request(entry["download_url"], headers={"User-Agent": "Gradient-Gators-Dashboard"})
+            with urlopen(request, timeout=30) as response, (stage / entry["filename"]).open("wb") as stream:
+                received = 0
+                while chunk := response.read(min(1024 * 1024, entry["bytes"] - received + 1)):
+                    received += len(chunk)
+                    if received > entry["bytes"]:
+                        raise ValueError(f"Download exceeds published size: {entry['filename']}")
+                    stream.write(chunk)
+        verify_assets({"assets": assets}, stage)
+        extracted = stage / "extracted"
+        for entry in assets:
+            with zipfile.ZipFile(stage / entry["filename"]) as archive:
+                archive.extractall(extracted)
+            _check_existing_bundle(extracted / entry["top_level_folder"], root / entry["top_level_folder"])
+
+        for entry in assets:
+            staged = extracted / entry["top_level_folder"]
+            destination = root / entry["top_level_folder"]
+            if destination.exists() or destination.is_symlink():
+                _check_existing_bundle(staged, destination)
+            else:
+                try:
+                    staged.rename(destination)
+                except OSError:
+                    # Another session may have installed the same verified bundle
+                    if not destination.exists():
+                        raise
+                    _check_existing_bundle(staged, destination)
+    return root
 
 
 def verify_dashboard(manifest, releases_root, expected_path, include_replay=False):
