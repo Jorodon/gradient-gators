@@ -9,6 +9,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from research_support.verify_publication import download_dashboard, published_manifests
+
 from src.evaluation.dashboard_evidence import (
     build_export,
     load_conclusions,
@@ -44,6 +46,29 @@ DEMO_COLUMNS = (
     "distribution",
     "scenario",
 )
+
+def _render_release_downloads(st, artifact_root: str) -> None:
+    '''
+    Downloads published evidence into the directory used by the saved-results loader.
+    '''
+    with st.expander("Download a published study"):
+        try:
+            studies_root = Path(__file__).resolve().parents[2] / "docs" / "research" / "studies"
+            studies = published_manifests(studies_root)
+            if not studies:
+                st.caption("No published study manifests are available.")
+                return
+            selected = st.selectbox("Published study", list(studies), format_func=lambda value: value.replace("_", " "))
+            include_worlds = st.checkbox("Include replay worlds", value=False)
+            st.caption("Downloads results into the directory above on the computer running Streamlit. Add worlds for map playback.")
+            if st.button("Download results"):
+                with st.spinner("Downloading and verifying release files..."):
+                    download_dashboard(studies[selected], artifact_root, include_worlds=include_worlds)
+                st.cache_data.clear()
+                st.success("Release files are ready. Select the study below if more than one is available.")
+        except Exception as error:
+            st.error(f"Release download unavailable: {error}")
+
 
 def recorded_learning_points(results: dict | None, records: pd.DataFrame | None = None) -> pd.DataFrame:
     '''
@@ -1719,9 +1744,10 @@ def _render_dashboard() -> None:
         with st.sidebar:
             artifact_root = st.text_input(
                 "Results/release directory",
-                value=os.environ.get("GATOR_DASHBOARD_DATA_DIR", "results"),
+                value=os.environ.get("GATOR_DASHBOARD_DATA_DIR", "docs/research/dashboard/downloaded_releases"),
             )
             refresh_requested = st.button("Refresh saved data")
+            _render_release_downloads(st, artifact_root)
         if refresh_requested:
             st.cache_data.clear()
             st.rerun()

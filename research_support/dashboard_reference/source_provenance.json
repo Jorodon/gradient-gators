@@ -1,8 +1,8 @@
 {
   "schema_version": "dashboard_reference_source_provenance_v4",
-  "prepared_utc": "2026-11-28T15:42:50.172071+00:00",
+  "prepared_utc": "2026-11-28T16:04:05.048301+00:00",
   "base_repository": "https://github.com/Jorodon/gradient-gators",
-  "base_revision": "0fb68b35b0337b4bc4b326bd4dbaad9c8d105911",
+  "base_revision": "85cf983e93aab9dfd7ae85facba05714fe42b41c",
   "scope": "Verified combined research_support/dashboard_reference and docs/research/dashboard tree, excluding this manifest.",
   "supported_protocols": [
     "m4-common-ppo-v1",
@@ -38,8 +38,8 @@
     },
     {
       "path": "docs/research/dashboard/integration.md",
-      "bytes": 21499,
-      "sha256": "007d5a494b112cdbc627ed4ad16438ee3a1e919d67f12b1643d43975ab7da571"
+      "bytes": 23313,
+      "sha256": "2aa7f65fb10ca152baddbe697acb57e72b61c3b0d254ba7617da383f28a9cf75"
     },
     {
       "path": "docs/research/dashboard/recurrent_protocol.md",

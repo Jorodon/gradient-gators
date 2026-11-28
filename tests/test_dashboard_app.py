@@ -601,3 +601,54 @@ def test_native_single_episode_loads_without_a_range_slider(tmp_path):
     assert not app.exception
     assert not any(item.label == "Episode range" for item in app.slider)
     assert len(app.session_state["dashboard_last_accepted"]["artifacts"].episodes) == 1
+
+
+def test_published_download_loads_into_selected_directory(tmp_path, monkeypatch):
+    '''
+    Loads a downloaded study using the selected destination and replay option.
+    '''
+    from src.evaluation import dashboard_app
+
+    manifest = tmp_path / "publication_manifest.json"
+    root = tmp_path / "downloaded_releases"
+    calls = []
+
+    def download(manifest_path, releases_root, include_worlds=False):
+        calls.append((manifest_path, Path(releases_root), include_worlds))
+        _write_development_bundle(Path(releases_root), "downloaded_study", 902, [0, 75, 300], 7)
+        return Path(releases_root)
+
+    monkeypatch.setattr(dashboard_app, "published_manifests", lambda studies_root: {"Published fixture": manifest})
+    monkeypatch.setattr(dashboard_app, "download_dashboard", download)
+    app = run_saved_dashboard(str(root))
+    next(item for item in app.checkbox if item.label == "Include replay worlds").set_value(True).run()
+    next(item for item in app.button if item.label == "Download results").click().run()
+
+    assert not app.exception
+    assert calls == [(manifest, root, True)]
+    assert widget_values(app, "Study") == ["downloaded_study"]
+    assert widget_values(app, "Model seed") == [902]
+    assert next(item.value for item in app.selectbox if item.label == "Endpoint checkpoint") == 300
+
+
+def test_failed_download_preserves_existing_results(tmp_path, monkeypatch):
+    '''
+    Reports a download failure while keeping the selected study available.
+    '''
+    from src.evaluation import dashboard_app
+
+    _write_development_bundle(tmp_path, "existing_study", 71, [0, 100, 400], 10)
+    monkeypatch.setattr(dashboard_app, "published_manifests", lambda studies_root: {"Published fixture": tmp_path / "publication_manifest.json"})
+
+    def download(manifest_path, releases_root, include_worlds=False):
+        raise OSError("Download unavailable")
+
+    monkeypatch.setattr(dashboard_app, "download_dashboard", download)
+    app = run_saved_dashboard(str(tmp_path))
+    previous = app.session_state["dashboard_last_accepted"]["artifacts"].episodes.copy()
+    next(item for item in app.button if item.label == "Download results").click().run()
+
+    assert not app.exception
+    assert any("Download unavailable" in item.value for item in app.error)
+    assert widget_values(app, "Study") == ["existing_study"]
+    pd.testing.assert_frame_equal(previous, app.session_state["dashboard_last_accepted"]["artifacts"].episodes)

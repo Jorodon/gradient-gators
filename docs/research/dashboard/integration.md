@@ -4,6 +4,33 @@ This reference supports measured development evidence, published frozen-study re
 
 ## One download folder
 
+In Streamlit, choose **SAVED RESULTS** and expand **Download a published study**.
+Choose a published study, optionally check **Include replay worlds**, and click
+**Download results**. The app downloads the required results ZIP and optional worlds
+into the selected common directory, checks the published byte counts and SHA-256
+digests, and extracts them for the existing loader. Model weights, full training
+datasets and audit archives are not needed for the dashboard and are not downloaded.
+
+The default directory is `docs/research/dashboard/downloaded_releases/`. Files are
+stored on the computer running Streamlit; hosted-app visitors do not need their own
+downloads. The host needs network access and a writable directory. Files remain
+available across page refreshes; persistence after a host restart depends on its
+storage. Downloads run only when requested. A repeated request verifies and reuses
+matching folders; it does not overwrite modified or conflicting data. An interrupted
+request can be repeated. Incomplete staging folders are not dashboard sources.
+
+The study selector reads published `docs/research/studies/*/publication_manifest.json`
+files. To register a future release, add its manifest using the supported publication
+schema, mark `publication.status` as `published`, and supply its repository URL,
+study ID, asset download URLs, byte counts and SHA-256 hashes. The
+`dashboard.results_bundle` and optional `dashboard.worlds_bundle` must each match one
+asset's `top_level_folder`. Use new bundle IDs for revised contents. Compatible result
+formats use the existing loader; a new data format still requires reader support.
+Unpublished drafts are not offered. No experiment names, seeds or checkpoints are
+hardcoded in the download control.
+
+### Manual downloads
+
 Use the relevant study's publication manifest for release links and checksums; contact **@jorodons** if an asset is not listed. The [frozen recurrent study manifest](../studies/recurrent_ppo_frozen_protocol_v1/publication_manifest.json) lists its published assets. Download results for numerical views, matching worlds for spatial replay, and synthetic examples for developer/player checks. The internal bundle IDs below are not GitHub release titles, tags or published asset names.
 
 Create `docs/research/dashboard/downloaded_releases/` at the repository root, then extract the downloads into it. Preserve each archive's bundled top-level folder and all manifest IDs; do not flatten or rename the bundle contents. The supplied `.gitignore` excludes this directory. An external directory also works when explicitly supplied to the readers.
