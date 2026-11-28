@@ -1,10 +1,10 @@
 # Integration, evidence and downloads
 
-This reference contains measured development evidence and labelled synthetic examples. Integration uses saved records without running training or evaluations.
+This reference supports measured development evidence, published frozen-study results and labelled synthetic examples. Integration uses saved records without running training or evaluations.
 
 ## One download folder
 
-Obtain the relevant GitHub release links from **@jorodons**. Download the recorded results for full numerical acceptance, measured worlds for spatial replay, and synthetic examples for developer/player checks. The internal bundle IDs below are not GitHub release titles, tags or published asset names.
+Use the relevant study's publication manifest for release links and checksums; contact **@jorodons** if an asset is not listed. The [frozen recurrent study manifest](../studies/recurrent_ppo_frozen_protocol_v1/publication_manifest.json) lists its published assets. Download results for numerical views, matching worlds for spatial replay, and synthetic examples for developer/player checks. The internal bundle IDs below are not GitHub release titles, tags or published asset names.
 
 Create `docs/research/dashboard/downloaded_releases/` at the repository root, then extract the downloads into it. Preserve each archive's bundled top-level folder and all manifest IDs; do not flatten or rename the bundle contents. The supplied `.gitignore` excludes this directory. An external directory also works when explicitly supplied to the readers.
 
@@ -12,7 +12,7 @@ In Streamlit, choose **SAVED RESULTS**, enter the common extraction directory, a
 
 ## Repository and release boundaries
 
-The repository keeps reusable code, schemas, metadata examples, a small authentic case/trace test fixture and these two guides. It contains **no playable maps, terrain snapshots or trajectories embedding a synthetic world**. Dataset membership lists and scenario hashes are metadata, not maps.
+The repository keeps reusable code, schemas, metadata examples, a small authentic case/trace test fixture and integration documentation. It contains **no playable maps, terrain snapshots or trajectories embedding a synthetic world**. Dataset membership lists and scenario hashes are metadata, not maps.
 
 The full recorded corpus and worlds are distributed separately from Git:
 
@@ -22,7 +22,7 @@ The full recorded corpus and worlds are distributed separately from Git:
 | `research_worlds_v1` | 400 unique TRAIN/DEV world snapshots | Exact geometry for recorded replay; WAIT reuses an existing DEV world |
 | `dashboard_synthetic_examples_v1` | Labelled synthetic snapshot and embedded-world trajectory | Player/parser checks, never scientific evidence |
 
-Each bundle folder has a `release_manifest.json` and checksum. Keep the manifest-defined folder IDs when extracting; readers use them to resolve dependencies. Reuse existing world downloads only when exact identities and hashes match. No model weights, full training folders, private path receipts or final holdouts are included.
+These historical reference assets exclude model weights, full training folders and final holdouts. The frozen study has separate results, worlds and reproducibility assets described in its publication manifest. Each results/world bundle has a `release_manifest.json` and checksum. Keep the manifest-defined folder IDs when extracting; readers use them to resolve dependencies. Reuse existing world downloads only when exact identities and hashes match.
 
 An example local extraction layout is:
 
@@ -114,7 +114,7 @@ For a browser check, play an episode, switch to another episode and confirm that
 | Older entropy/terrain | JSONL reset/step traces with matching summary/configuration/checkpoint/mode; distinguish deterministic and sampled evaluation |
 | Historical aggregates | Preserve limitations; unavailable curves/replays remain unavailable |
 
-Readers are format-specific. The initial implementation supports the supplied full recorded corpus, the existing native CSV path and the already supplied structured/normalized readers. Other historical formats are incremental follow-up work when an actual input requires them; unsupported input must be identified clearly. The bundle resolver and recorded-replay helper do not themselves normalize all screen summaries or complete Streamlit integration. Consult the [schema contracts](../../../research_support/dashboard_reference/schemas/results_contract.md) and [normalized-record contract](../../../research_support/dashboard_reference/schemas/normalized_studies_contract.md).
+Readers are format-specific. The dashboard supports the recorded corpus, native CSV input, structured scientific exports and normalized development studies. Future development studies can supply `normalized_studies.json` using declared study/configuration/seed/checkpoint identities; names and checkpoint lists need not match a previous experiment. Declare a training horizon and checkpoint grid when learning metrics are required. Normalized records do not establish case/trace/world bindings: numerical results remain usable without replay. New raw layouts need an explicit adapter rather than inferred field meanings. Consult the [schema contracts](../../../research_support/dashboard_reference/schemas/results_contract.md) and [normalized-record contract](../../../research_support/dashboard_reference/schemas/normalized_studies_contract.md).
 
 ## Supported final protocols
 
@@ -123,6 +123,18 @@ The historical protocol requires genuine 0/250k/500k/750k/1M observations. The r
 Final roles are ID, hazard, obstacle, pursuit and combined OOD, with 200 scenarios each. [replay_selection.json](replay_selection.json) documents the historical 1M selection. The recurrent exporter uses the completed producer's `selected_traces.json` at 2M: two outcome-independent hash-selected scenarios per condition, primary slot0, all five rewards (50 matched selections), plus separately labeled representative selections. The original hash namespace and collection identities are retained. Reference code contains no measured final outcomes or final worlds.
 
 ## Conclusions and selected-result downloads
+
+### View scope and metric interpretation
+
+**Endpoint comparison** uses the sidebar's selected study, configuration, reward, seed, condition, evaluation mode and checkpoint. Results and safety tables use that same selection. Conditions and checkpoints are shown separately; history is not pooled into one performance rate. Expected/completed counts remain visible. Missing measures remain unavailable, and incomplete final panels do not produce success rates or robustness passes. Development records without an expected count describe observed cases only.
+
+**Learning history** includes development/learning-validation records only, excluding TRAIN and final ID/OOD. Select one learning model for its curve; the records table still contains all sidebar-selected models. The view reports scheduled checkpoints, missing measurements, horizon, normalized area under the learning curve (AULC) and sustained-80% status when supported. Actual consumed interactions are used when supplied, with nominal checkpoints retained for schedule matching. Optimized steps and any recorded excluded final tail are distinct from consumed experience. An incomplete curve is shown as observed points, not a filled-in line or a right-censored complete run. Producer metrics are preserved; a supported descriptive AULC is otherwise calculated only over a complete declared horizon.
+
+**Robustness** retains the full frozen cohort regardless of descriptive sidebar filters. It requires the declared protocol, final endpoint and complete model/condition coverage. Published paired comparisons likewise retain their original test family. Mean differences, nominal 95% confidence intervals and each saved seed-pair difference are displayed in percentage points. The confidence intervals are unadjusted; Holm-adjusted p-values address the prespecified comparison family. Neither is recalculated for a filtered subset.
+
+The Results sample standard deviation uses complete comparable policies, one per independent training seed, with an `n - 1` denominator. It describes between-seed spread, not a confidence interval or the variation among evaluation episodes. Conflicting known dataset identities, evaluation modes or reward definitions are flagged. Raw returns are compared only within the same reward definition and scale.
+
+### Reviewed conclusions and downloads
 
 The Streamlit evidence section reads `docs/research/studies/<study_id>/conclusions.json`.
 This is researcher-authored interpretation, separate from the measured results. Its
@@ -150,9 +162,11 @@ binding; an older conclusion must not be silently transferred to it.
 
 Conclusions are labelled study context and retain their authored scope when
 filters change. The source panel separates that study context from the current
-selection. CSV downloads contain the displayed portable table; JSON downloads
-include the same rows, filter values, displayed summary metrics and available
-provenance. Missing values remain missing. Aggregate rows describe evaluation
+selection. CSV downloads contain the displayed portable records table. JSON
+downloads also include filter values, displayed summary metrics and available
+provenance, plus `displayed_views`: selected Results tables, the selected learning
+model's points/metrics and explicitly scoped full-cohort robustness tables.
+Missing values remain missing. Aggregate rows describe evaluation
 panels, not individual episodes. Private absolute paths and raw internal metadata
 are excluded; relative artifact references and original/published hashes remain
 distinct. An unavailable source identity is not guessed for older inputs.
@@ -160,20 +174,12 @@ An empty filter list retains the current dashboard convention of no restriction.
 The downloaded JSON is a selection summary, not a replacement release bundle or
 an input to the strict research-results importer.
 
-Other views can reuse `selected_table` and `build_export` in
-`src/evaluation/dashboard_evidence.py`. Pass the exact displayed table and its
-declared scope. The helpers serialize values; they do not calculate scientific
-metrics or filter a published statistical comparison into a new test. Published
-paired comparisons and learning metrics remain the responsibility of their
-respective views. Do not attach unfiltered study statistics to a filtered subset
-as though those statistics were calculated for that subset.
-
 Results-only downloads support this feature; worlds and model weights are not
 required. Extract releases under the common directory described above and keep
 downloaded contents out of Git. The focused checks are:
 
 ```powershell
-python -B -m pytest -q tests/test_dashboard_evidence.py tests/test_dashboard_app.py tests/test_dashboard_data.py
+python -B -m pytest -q tests/test_dashboard_evidence.py tests/test_dashboard_app.py tests/test_dashboard_data.py tests/test_dashboard_results.py tests/test_dashboard_robustness.py
 ```
 
 ## Offline validation
@@ -193,6 +199,6 @@ python -B -m unittest discover -s research_support/dashboard_reference/tests -p 
 node research_support/dashboard_reference/viewer/test_grid_player.js
 ```
 
-The small fixture is checked in both modes. `DASHBOARD_RESULTS_BUNDLE` adds full-corpus numerical/coverage checks; full replay checks also require `DASHBOARD_RELEASES_ROOT`. Release-dependent tests explicitly skip without their assets; a skip is not a passed replay check. The Node check uses an in-memory DOM and external synthetic release, not a real browser. [test_results.md](../../../research_support/dashboard_reference/test_results.md) records performed checks and their limits.
+The small fixture is checked in both modes. `DASHBOARD_RESULTS_BUNDLE` adds full-corpus numerical/coverage checks; full replay checks also require `DASHBOARD_RELEASES_ROOT`. Release-dependent tests explicitly skip without their assets; a skip is not a passed replay check. The Node check uses an in-memory DOM, not a real browser. [test_results.md](../../../research_support/dashboard_reference/test_results.md) records reference checks; [acceptance.json](acceptance.json) records integration checks and their limits.
 
 Acceptance must preserve hashes, expected/completed counts, metric definitions, values and unsupported capabilities. Export/reimport must preserve identities and values. Browser checks must separately establish filter/card/table/chart/replay agreement. These checks do not rerun simulator physics or certify final research readiness.

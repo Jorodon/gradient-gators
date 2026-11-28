@@ -1,8 +1,8 @@
 {
   "schema_version": "dashboard_reference_source_provenance_v4",
-  "prepared_utc": "2026-11-15T23:16:25.091300+00:00",
+  "prepared_utc": "2026-11-28T15:42:50.172071+00:00",
   "base_repository": "https://github.com/Jorodon/gradient-gators",
-  "base_revision": "f07017dbcde6f3d3ace58951cdd0fc678e496611",
+  "base_revision": "0fb68b35b0337b4bc4b326bd4dbaad9c8d105911",
   "scope": "Verified combined research_support/dashboard_reference and docs/research/dashboard tree, excluding this manifest.",
   "supported_protocols": [
     "m4-common-ppo-v1",
@@ -27,14 +27,19 @@
       "sha256": "5bb6170981431ab8f81b0ae27b4e244b385477dc98e72b293ae38372ff26c7f1"
     },
     {
-      "path": "docs/research/dashboard/integration.md",
-      "bytes": 13410,
-      "sha256": "e8be9d2d4837dad8034b177d4d431b650ffd7df7535f972126b188a0143fb3ca"
-    },
-    {
       "path": "docs/research/dashboard/README.md",
       "bytes": 7913,
       "sha256": "864a480c11056e5b348cf2b2e6b82ecaaae2d9e9b797f44c3ff0df1533f41a7c"
+    },
+    {
+      "path": "docs/research/dashboard/acceptance.json",
+      "bytes": 2558,
+      "sha256": "0bc8a91b89d1a74acedbb1f5da06e08be617b1e27a17e783a5dd7b7037b273f4"
+    },
+    {
+      "path": "docs/research/dashboard/integration.md",
+      "bytes": 21499,
+      "sha256": "007d5a494b112cdbc627ed4ad16438ee3a1e919d67f12b1643d43975ab7da571"
     },
     {
       "path": "docs/research/dashboard/recurrent_protocol.md",
@@ -50,6 +55,11 @@
       "path": "research_support/dashboard_reference/.gitattributes",
       "bytes": 93,
       "sha256": "06b1952859e149647fd337ffb0cf02b2fb759854013173e52981595ecd8f32a0"
+    },
+    {
+      "path": "research_support/dashboard_reference/README.md",
+      "bytes": 8590,
+      "sha256": "44cbcebaf474244c5ba8c7893f4ff657b999472cd83fd8b00bc133cd22295004"
     },
     {
       "path": "research_support/dashboard_reference/examples/bundle_manifest.json",
@@ -112,11 +122,6 @@
       "sha256": "3c865dfc1a3f832f0950700a77c84aaea2dc953c8c66761507d35fc253ce7d88"
     },
     {
-      "path": "research_support/dashboard_reference/README.md",
-      "bytes": 8590,
-      "sha256": "44cbcebaf474244c5ba8c7893f4ff657b999472cd83fd8b00bc133cd22295004"
-    },
-    {
       "path": "research_support/dashboard_reference/schemas/normalized_studies.schema.json",
       "bytes": 2465,
       "sha256": "dd5093312eb5e269f937dd46ceae2c7c22b5e28cb1478b3b5c3c956fd8c15efb"
@@ -138,8 +143,8 @@
     },
     {
       "path": "research_support/dashboard_reference/test_results.md",
-      "bytes": 2918,
-      "sha256": "d7f661a000fbb1da349c635647ed4b4d0ba66ae7787821691e82a222d0dc873f"
+      "bytes": 3291,
+      "sha256": "8215f61b199d42d1b6462021d37f247cabf11919ab9d971afb67557809f1efc6"
     },
     {
       "path": "research_support/dashboard_reference/tests/fixtures/recorded_examples/bundle_manifest.json",
