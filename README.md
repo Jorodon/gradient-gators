@@ -73,11 +73,12 @@ Run the Streamlit research dashboard from the project root:
 python -m streamlit run dashboard.py
 ```
 
-The dashboard starts in mock-data mode. Select `SAVED RESULTS` in the sidebar
-and choose the common release extraction folder, or set
-`GATOR_DASHBOARD_DATA_DIR` before launching Streamlit. Numerical results work
-without worlds; recorded map playback requires the matching world assets.
-Keep downloaded releases out of Git.
+The dashboard starts in mock-data mode. Select `SAVED RESULTS`, expand
+**Download a published study**, select a study and click **Download results**.
+Check **Include replay worlds** for recorded map playback. Downloads are verified
+and loaded from `docs/research/dashboard/downloaded_releases/` by default.
+You can also choose an existing common release folder, or set
+`GATOR_DASHBOARD_DATA_DIR` before launching Streamlit. Keep downloaded releases out of Git.
 
 See the [dashboard integration guide](docs/research/dashboard/integration.md)
 for loading, result scopes and exports, and the
