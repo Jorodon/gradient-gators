@@ -2,9 +2,67 @@
 
 This reference supports measured development evidence, published frozen-study results and labelled synthetic examples. Integration uses saved records without running training or evaluations.
 
+## Dashboard views
+
+The header selects saved or mock data and the study. The dashboard opens saved
+results; if none are available, use **Data** to download a study. Mock data contains
+synthetic examples for all five rewards and is labelled separately from research.
+
+| Tab | Content and scope |
+|---|---|
+| Results | One evaluation set and endpoint, with success/safety charts, seed variation, records and exports |
+| Learning | Selected policy curves on one graph, individual learning metrics, records and exports |
+| Robustness | Published full-study qualification and comparisons, independent of Results filters |
+| Replays | Verified saved episodes, map playback and optional matched-scenario configuration |
+| Findings | Reviewed conclusions and limitations with their original evidence scope |
+| Data | Release downloads, refresh, directory settings and source metadata |
+
+The success chart shows pooled success as bars and individual training seeds as
+dots on a fixed 0–100% scale. Across-seed sample SD remains in the results tables;
+it is descriptive variation, not a confidence interval.
+
+Results, Learning and Replays retain separate filters while switching tabs. Advanced
+study, run and seed selections are collapsed by default. An evaluation set combines
+the dataset role and distribution without allowing contradictory selections. A
+changed study resets incompatible options. Only the active tab renders; leaving
+Replays removes the player, and returning starts playback paused at frame zero.
+The selected learning model, finding and replay episode remain selected across tabs.
+Replay controls use the dashboard theme, and recorded frame details can be expanded
+without covering the map with raw event output.
+
+In Learning, **Models to compare** selects the curves. A legend appears when multiple
+models are plotted. Each reward has one base color; its policies use different shades
+that remain stable when changing the selected curves. **Learning model** selects the
+single policy described by the checkpoint table and metrics beneath the graph.
+The graph uses actual interactions when all selected histories supply them, otherwise
+nominal checkpoints for every curve. Incomplete histories show recorded points without
+connecting lines. Exports identify both the compared models and the metrics model.
+
+Replay uses a navy tile palette with complementary SVG icons and a labeled legend.
+Player, goal, enemy, hazard, obstacle and special-traversal markers can share a tile
+without hiding one another. Elevation numbers and saved frame details are unchanged.
+
+For the declared frozen protocols, sustained 80% means at least 80 successes out of
+100 at two adjacent scheduled checkpoints after step zero. The second checkpoint
+is the attainment time. **Not observed** means no qualifying pair was recorded
+within the training horizon; exports retain the statistical status `censored`.
+This does not predict performance beyond that horizon. Incomplete evaluations
+remain distinct from a complete study that did not attain the threshold.
+
+Average return reads **Per reward** when multiple rewards are selected, since their
+scales differ. Select one reward to see its recorded value. Missing measurements,
+incomplete coverage and incompatible cohorts have distinct explanations. Different
+reward formulas and independent run IDs do not prevent descriptive success/safety
+comparisons; incompatible configurations within a reward are not pooled.
+
+Each view's exports describe its own selection. Robustness and Findings exports
+retain their full-study scope. Installing a release in Data is separate from
+exporting an already loaded result table. The application uses the repository's
+`assets/gradient-gators-logo.png` for its browser-tab icon; the header uses text.
+
 ## One download folder
 
-In Streamlit, choose **SAVED RESULTS** and expand **Download a published study**.
+In Streamlit, choose **SAVED RESULTS**, open **Data**, and expand **Download a published study**.
 Choose a published study, optionally check **Include replay worlds**, and click
 **Download results**. The app downloads the required results ZIP and optional worlds
 into the selected common directory, checks the published byte counts and SHA-256
@@ -35,7 +93,7 @@ Use the relevant study's publication manifest for release links and checksums; c
 
 Create `docs/research/dashboard/downloaded_releases/` at the repository root, then extract the downloads into it. Preserve each archive's bundled top-level folder and all manifest IDs; do not flatten or rename the bundle contents. The supplied `.gitignore` excludes this directory. An external directory also works when explicitly supplied to the readers.
 
-In Streamlit, choose **SAVED RESULTS**, enter the common extraction directory, and choose the detected results bundle if needed. Selecting the bundle directory directly is also supported. Existing CSV input remains valid. A single selection determines results and sibling world locations; users do not need to configure the two developer-test environment variables below.
+In Streamlit, choose **SAVED RESULTS**, enter the common extraction directory in **Data**, and choose the detected results bundle in the header if needed. Selecting the bundle directory directly is also supported. Existing CSV input remains valid. A single selection determines results and sibling world locations; users do not need to configure the two developer-test environment variables below.
 
 ## Repository and release boundaries
 
@@ -123,7 +181,7 @@ Frame 0 is reset state. Frame N is state after action N, including enemy movemen
 
 The Streamlit player embeds the supplied `grid_player.js` and CSS with the verified reader payload. The dashboard requires Streamlit 1.67 or newer for `st.iframe` support; the integration is checked with Streamlit 1.67.0. Run `python -m pip install -r requirements.txt` in the dashboard environment, then `python -m streamlit run dashboard.py` from the repository root.
 
-The **Recorded episode** selector follows the displayed result rows. Its choices come from the loaded bundle, including recorded condition, checkpoint and scenario identities. Only selected episodes have traces; an empty choice set does not mean that evaluation failed. Use **Show supplemental recorded examples** for separately labelled examples such as WAIT. These examples are outside the filtered totals and never contribute additional evaluation cases.
+The **Recorded episode** selector follows the **Replays** tab's filters. Its choices come from the loaded bundle, including recorded condition, checkpoint and scenario identities. Only selected episodes have traces; an empty choice set does not mean that evaluation failed. Use **Show supplemental recorded examples** for separately labelled examples such as WAIT. These examples are outside the filtered totals and never contribute additional evaluation cases.
 
 Playback starts paused at frame zero. Use **Play/Pause**, **Previous**, **Next**, or the **Recorded frame** slider. Changing the source, episode, filters or refreshing the dashboard resets playback. The map shows recorded terrain, agent and enemy positions, HP, attempted action, reward and terminal flags. Unchanged position after WAIT or an invalid move remains unchanged; intermediate states are not inferred. Expand **Episode identity and verification** for the full selection and source hashes. Synthetic examples are labelled in the player and are not scientific results.
 
@@ -153,11 +211,11 @@ Final roles are ID, hazard, obstacle, pursuit and combined OOD, with 200 scenari
 
 ### View scope and metric interpretation
 
-**Endpoint comparison** uses the sidebar's selected study, configuration, reward, seed, condition, evaluation mode and checkpoint. Results and safety tables use that same selection. Conditions and checkpoints are shown separately; history is not pooled into one performance rate. Expected/completed counts remain visible. Missing measures remain unavailable, and incomplete final panels do not produce success rates or robustness passes. Development records without an expected count describe observed cases only.
+**Results** uses its selected study, configuration, reward, seed, evaluation set, evaluation mode and checkpoint. Results and safety tables use that same selection. Conditions and checkpoints are shown separately; history is not pooled into one performance rate. Expected/completed counts remain visible. Missing measures remain unavailable, and incomplete final panels do not produce success rates or robustness passes. Development records without an expected count describe observed cases only.
 
-**Learning history** includes development/learning-validation records only, excluding TRAIN and final ID/OOD. Select one learning model for its curve; the records table still contains all sidebar-selected models. The view reports scheduled checkpoints, missing measurements, horizon, normalized area under the learning curve (AULC) and sustained-80% status when supported. Actual consumed interactions are used when supplied, with nominal checkpoints retained for schedule matching. Optimized steps and any recorded excluded final tail are distinct from consumed experience. An incomplete curve is shown as observed points, not a filled-in line or a right-censored complete run. Producer metrics are preserved; a supported descriptive AULC is otherwise calculated only over a complete declared horizon.
+**Learning** includes development/learning-validation records only, excluding TRAIN and final ID/OOD. Select policies in **Models to compare** for separate curves, then choose a **Learning model** for its checkpoint table and metrics. The view reports scheduled checkpoints, missing measurements, horizon, normalized area under the learning curve (AULC) and sustained-80% status when supported. Compared curves share actual consumed interactions when all counts are supplied; otherwise they share nominal checkpoints. Optimized steps and any recorded excluded final tail are distinct from consumed experience. An incomplete curve is shown as observed points, not a filled-in line or a right-censored complete run. Producer metrics are preserved; a supported descriptive AULC is otherwise calculated only over a complete declared horizon.
 
-**Robustness** retains the full frozen cohort regardless of descriptive sidebar filters. It requires the declared protocol, final endpoint and complete model/condition coverage. Published paired comparisons likewise retain their original test family. Mean differences, nominal 95% confidence intervals and each saved seed-pair difference are displayed in percentage points. The confidence intervals are unadjusted; Holm-adjusted p-values address the prespecified comparison family. Neither is recalculated for a filtered subset.
+**Robustness** retains the full frozen cohort regardless of descriptive filters in other tabs. It requires the declared protocol, final endpoint and complete model/condition coverage. Published paired comparisons likewise retain their original test family. Mean differences, nominal 95% confidence intervals and each saved seed-pair difference are displayed in percentage points. The confidence intervals are unadjusted; Holm-adjusted p-values address the prespecified comparison family. Neither is recalculated for a filtered subset.
 
 The Results sample standard deviation uses complete comparable policies, one per independent training seed, with an `n - 1` denominator. It describes between-seed spread, not a confidence interval or the variation among evaluation episodes. Conflicting known dataset identities, evaluation modes or reward definitions are flagged. Raw returns are compared only within the same reward definition and scale.
 
@@ -191,8 +249,9 @@ Conclusions are labelled study context and retain their authored scope when
 filters change. The source panel separates that study context from the current
 selection. CSV downloads contain the displayed portable records table. JSON
 downloads also include filter values, displayed summary metrics and available
-provenance, plus `displayed_views`: selected Results tables, the selected learning
-model's points/metrics and explicitly scoped full-cohort robustness tables.
+provenance, plus `displayed_views`: selected Results tables, learning comparison
+curves and their shared coordinate, the detail model's points/metrics and explicitly
+scoped full-cohort robustness tables.
 Missing values remain missing. Aggregate rows describe evaluation
 panels, not individual episodes. Private absolute paths and raw internal metadata
 are excluded; relative artifact references and original/published hashes remain

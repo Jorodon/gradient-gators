@@ -35,6 +35,7 @@ DEMO_COLUMNS = (
     "episode",
     "success",
     "terminated",
+    "end_reason",
     "truncated",
     "episode_return",
     "episode_length",
@@ -65,7 +66,7 @@ def _render_release_downloads(st, artifact_root: str) -> None:
                 with st.spinner("Downloading and verifying release files..."):
                     download_dashboard(studies[selected], artifact_root, include_worlds=include_worlds)
                 st.cache_data.clear()
-                st.success("Release files are ready. Select the study below if more than one is available.")
+                st.success("Release files are ready. Select the study in the header if more than one is available.")
         except Exception as error:
             st.error(f"Release download unavailable: {error}")
 
@@ -83,8 +84,14 @@ def recorded_learning_points(results: dict | None, records: pd.DataFrame | None 
         if records.empty or "checkpoint_timestep" not in records:
             return pd.DataFrame(columns=columns)
 
+        # Keeps separate policies apart before aggregating their evaluation episodes
+        model_ids = []
+        for metadata, fallback in zip(records.get("reported_metrics", [None] * len(records)), records.get("model_id", [None] * len(records))):
+            source = metadata.get("source_metrics") if isinstance(metadata, dict) else None
+            model_ids.append((source.get("model_id") if isinstance(source, dict) else None) or fallback)
+        records = records.assign(learning_model_id=model_ids)
         identities = [column for column in (
-            "study_id", "experiment_id", "run_id", "configuration_id", "reward_type",
+            "study_id", "experiment_id", "run_id", "configuration_id", "reward_type", "learning_model_id",
             "model_seed", "training_seed", "evaluation_mode", "dataset_role", "distribution",
             "dataset_id", "dataset_manifest_sha256",
         ) if column in records and records[column].notna().any()]
@@ -111,6 +118,7 @@ def recorded_learning_points(results: dict | None, records: pd.DataFrame | None 
                               and (not panel or len(group) == 1)),
                 n_completed=completed, n_expected=expected, success_count=metrics["success_count"],
                 training_budget=row.get("training_budget"), checkpoint_grid=row.get("checkpoint_grid"),
+                policy_identity=json.dumps([str(row[column]) for column in identities]),
             ))
         return pd.DataFrame(rows)
 
@@ -144,23 +152,113 @@ def recorded_learning_points(results: dict | None, records: pd.DataFrame | None 
 
     return pd.DataFrame(rows, columns=columns)
 
+
+def _learning_comparison(points: pd.DataFrame, results: dict, models: list[str], universe: pd.DataFrame) -> dict:
+    '''
+    Prepares separate learning curves with stable reward colors and a shared step coordinate.
+    '''
+    palette = {"sparse": "#6fb9ff", "efficiency": "#ff895f", "safety": "#45c7af",
+               "balanced": "#ba9af0", "progress": "#e7c35e"}
+    colors = {}
+    labels = {}
+    for reward, group in universe.groupby("reward_type", dropna=False):
+        base = palette.get(reward, "#9eafc9")
+        available = sorted(group["model_id"].dropna().unique())
+        for index, model in enumerate(available):
+            shade = index / max(1, len(available) - 1)
+            colors[model] = "#" + "".join(f"{round(int(base[start:start+2], 16) * (.75-.3*shade) + 255*.55*shade):02x}" for start in (1, 3, 5))
+            seed = group[group["model_id"] == model].iloc[0]["seed"]
+            labels[model] = f"{str(reward).capitalize()} · seed {str(seed).removesuffix('.0')}" if pd.notna(seed) else str(model)
+    repeated = {label for label in labels.values() if list(labels.values()).count(label) > 1}
+    labels = {model: f"{label} · {model}" if label in repeated else label for model, label in labels.items()}
+
+    curves = []
+    excluded = {}
+    for model in models:
+        curve = points[points["model_id"] == model].sort_values("nominal_steps").copy()
+        if curve["nominal_steps"].duplicated().any() or ("policy_identity" in curve and curve["policy_identity"].nunique() > 1):
+            excluded[model] = "Select one configuration, evaluation mode and condition for this policy."
+            continue
+        grid = results.get("checkpoint_grid") or next((value for value in curve["checkpoint_grid"] if isinstance(value, list)), [])
+        budgets = curve["training_budget"].dropna().unique()
+        horizon = results.get("training_budget") or (int(budgets[0]) if len(budgets) == 1 else None)
+        curve["connect"] = bool(grid and horizon and 0 in grid and horizon in grid
+                                and set(grid) == set(curve["nominal_steps"]) and curve["complete"].all())
+        curves.append(curve)
+    selected = pd.concat(curves, ignore_index=True) if curves else points.iloc[:0].copy()
+    coordinate = "actual_steps" if not selected.empty and selected["actual_steps"].notna().all() else "nominal_steps"
+    selected = selected[selected["complete"]].copy()
+    selected["label"] = selected["model_id"].map(labels)
+    return dict(model_ids=models, points=selected, coordinate=coordinate, colors=colors, labels=labels, excluded=excluded)
+
+
 def _render_learning(st, artifacts, filtered: pd.DataFrame, source_key: str) -> dict:
     '''
-    Displays one selected policy's recorded checkpoints and declared learning metrics.
+    Compares selected learning histories and shows one policy's declared learning metrics.
     '''
     results = (artifacts.scientific_results if artifacts is not None else None) or {}
     points = recorded_learning_points(results, filtered)
-    view = dict(scope="selected_learning_model", points=pd.DataFrame(), metrics={})
+    view = dict(scope="selected_learning_models", points=pd.DataFrame(), metrics={})
     if points.empty:
         st.info("Checkpoint learning evaluations are unavailable for this selection.")
         return view
 
     models = sorted(points["model_id"].dropna().unique())
-    model = st.selectbox("Learning model", models, key=_selection_key("learning-model", source_key, models))
+    universe = recorded_learning_points(results)
+    if universe.empty or not set(models).issubset(universe["model_id"].dropna()):
+        available = artifacts.episodes if artifacts is not None else filtered
+        if "dataset_role" in available:
+            available = available[available["dataset_role"].isin(("LEARNING_VALIDATION", "DEV", "CHECKPOINT_VALIDATION"))]
+        universe = recorded_learning_points(results, available)
+    if universe.empty:
+        universe = points
+    comparison = _learning_comparison(points, results, [], universe)
+    selected = st.multiselect(
+        "Models to compare", models, default=models[:1], format_func=comparison["labels"].get,
+        key=_selection_key("learning-models", source_key, models), persist_state="session",
+        help="Each line is one policy. Policies with the same reward use different shades of one color.",
+    )
+    if not selected:
+        st.info("Select at least one model to display its learning history.")
+        return view
+    comparison = _learning_comparison(points, results, selected, universe)
+    view["comparison"] = comparison
+    observed = comparison["points"]
+    coordinate = comparison["coordinate"]
+    axis_label = "Actual consumed interactions" if coordinate == "actual_steps" else "Nominal training steps"
+    if not observed.empty:
+        plotted = [model for model in models if model in set(observed["model_id"])]
+        st.vega_lite_chart(observed, {
+            "height": 300, "autosize": {"type": "fit-x", "contains": "padding"},
+            "encoding": {
+                "x": {"field": coordinate, "type": "quantitative", "title": axis_label},
+                "y": {"field": "success_rate", "type": "quantitative", "title": "Success rate", "scale": {"domain": [0, 1]}, "axis": {"format": ".0%"}},
+                "color": {"field": "label", "type": "nominal", "title": "Model",
+                          "scale": {"domain": [comparison["labels"][model] for model in plotted], "range": [comparison["colors"][model] for model in plotted]},
+                          "legend": {"orient": "bottom", "columns": 1, "labelLimit": 600} if len(plotted) > 1 else None},
+                "detail": {"field": "model_id"},
+                "tooltip": [{"field": "label", "title": "Model"}, {"field": "model_id", "title": "Policy ID"},
+                            {"field": coordinate, "title": axis_label}, {"field": "success_rate", "title": "Success rate", "format": ".1%"}],
+            },
+            "layer": [
+                {"transform": [{"filter": "datum.connect"}], "mark": {"type": "line", "strokeWidth": 2}},
+                {"mark": {"type": "point", "filled": True, "size": 35}},
+            ],
+        }, width="stretch")
+    else:
+        st.info("No complete learning evaluations available for the selected models.")
+    for name, reason in comparison["excluded"].items():
+        st.caption(f"{name}: {reason}")
+    st.caption("Colors identify rewards; shades identify policies. Points are recorded evaluations. Incomplete or undeclared histories have no connecting line; missing values are not filled in.")
+    if coordinate == "nominal_steps" and observed["actual_steps"].notna().any():
+        st.caption("All compared models use nominal checkpoints because some actual interaction counts are unavailable.")
+    model = st.selectbox("Learning model", selected, format_func=comparison["labels"].get,
+                         key=_selection_key("learning-model", source_key, selected), persist_state="session",
+                         help="Select one plotted model for the checkpoint table and learning metrics below.")
     curve = points[points["model_id"] == model].sort_values("nominal_steps")
-    view.update(model_id=model, points=curve)
-    st.caption("This curve uses the selected learning model. The records table includes all models selected in the sidebar.")
-    if curve["nominal_steps"].duplicated().any():
+    view.update(model_id=model, metrics_model_id=model, points=curve)
+    st.caption("The checkpoint table and metrics below describe this model only. Comparison curves remain separate; they are not averaged.")
+    if model in comparison["excluded"]:
         st.info("Select one configuration, evaluation mode and condition to compare a single learning curve.")
         return view
 
@@ -173,15 +271,6 @@ def _render_learning(st, artifacts, filtered: pd.DataFrame, source_key: str) -> 
     complete = bool(grid and horizon and 0 in grid and horizon in grid
                     and not missing and curve["complete"].all())
     coordinate = "actual_steps" if curve["actual_steps"].notna().all() else "nominal_steps"
-    label = "Actual consumed interactions" if coordinate == "actual_steps" else "Nominal training steps"
-    observed = curve[curve["complete"]].set_index(coordinate)[["success_rate"]]
-    if observed.empty:
-        st.info("No complete learning evaluations available.")
-    elif complete:
-        st.line_chart(observed, x_label=label, y_label="Success rate")
-    else:
-        st.scatter_chart(observed, x_label=label, y_label="Success rate")
-
     st.caption(f"Scheduled checkpoints: {grid or 'not declared'} · Horizon: {horizon or 'not declared'} · Curve: {'Complete' if complete else 'Incomplete or schedule not declared'}")
     if missing:
         st.caption(f"Missing scheduled checkpoints: {missing}")
@@ -227,11 +316,14 @@ def _render_learning(st, artifacts, filtered: pd.DataFrame, source_key: str) -> 
     columns[0].metric("Normalized AULC", f"{area:.4f}" if area is not None else "Unavailable")
     threshold = metrics.get("time_to_sustained_80")
     status = metrics.get("threshold_status", "unavailable")
-    columns[1].metric("Sustained 80%", f"{threshold:,} interactions" if threshold is not None else status.capitalize())
+    threshold_label = "Not observed" if status == "censored" else status.capitalize()
+    columns[1].metric("Sustained 80%", f"{threshold:,} interactions" if threshold is not None else threshold_label)
+    if results.get("protocol_id") in ("m4-common-ppo-v1", "recurrent-complete-900-2m-v1"):
+        st.caption("Sustained 80% requires at least 80 successes out of 100 at two consecutive scheduled checkpoints after training begins. The reported time is the second checkpoint.")
     st.caption(f"Threshold status: {status} · Metric source: {metrics.get('source', 'Unavailable')}")
     censoring = metrics.get("censoring_steps", metrics.get("censoring_timestep"))
-    if censoring is not None:
-        st.caption(f"Censoring horizon: {censoring:,} interactions")
+    if status == "censored" and censoring is not None:
+        st.caption(f"No qualifying checkpoint pair was observed by {censoring:,} interactions. This is right-censored: the attainment time is unknown beyond the observation window, not a missing result or a prediction that it will never be reached.")
     accounting = results.get("extensions", {}).get("compute_accounting", {})
     if accounting.get("note"):
         st.caption(accounting["note"])
@@ -254,7 +346,7 @@ def build_sample_data(episodes_per_group: int = 12) -> pd.DataFrame:
         pandas.DataFrame: Deterministic mock data for the UI.
     """
     rng = np.random.default_rng(7)
-    reward_types = ("sparse", "efficiency", "safety", "balanced")
+    reward_types = ("sparse", "efficiency", "safety", "balanced", "progress")
     distributions = (("ID", "baseline"), ("OOD", "hazard-shift"))
     rows: list[dict[str, object]] = []
 
@@ -263,6 +355,7 @@ def build_sample_data(episodes_per_group: int = 12) -> pd.DataFrame:
         "efficiency": 8.0,
         "safety": 4.0,
         "balanced": 10.0,
+        "progress": 6.0,
     }
 
     for distribution, scenario in distributions:
@@ -271,6 +364,7 @@ def build_sample_data(episodes_per_group: int = 12) -> pd.DataFrame:
                 progress = episode * 3.5 + reward_offset[reward_type]
                 ood_penalty = 15.0 if distribution == "OOD" else 0.0
                 success = bool(rng.random() < 0.45 + episode / 35)
+                death = not success and episode % 3 == 0
                 damage = max(
                     0.0,
                     float(rng.normal(5.0 if distribution == "ID" else 8.0, 1.5)),
@@ -283,8 +377,9 @@ def build_sample_data(episodes_per_group: int = 12) -> pd.DataFrame:
                         "environment_seed": 100 + episode,
                         "episode": episode,
                         "success": success,
-                        "terminated": success,
-                        "truncated": not success,
+                        "terminated": success or death,
+                        "truncated": not success and not death,
+                        "end_reason": "death" if death else "goal" if success else "timestep_limit",
                         "episode_return": round(
                             progress - ood_penalty + rng.normal(0.0, 2.0), 2
                         ),
@@ -377,8 +472,9 @@ def filter_episode_data(
         ]
     if model_seed_slots and "model_seed_slot" in filtered:
         filtered = filtered[filtered["model_seed_slot"].isin(model_seed_slots)]
-    if model_seeds and "model_seed" in filtered:
-        filtered = filtered[filtered["model_seed"].isin(model_seeds)]
+    seed_column = "model_seed" if "model_seed" in filtered and filtered["model_seed"].notna().any() else "training_seed"
+    if model_seeds and seed_column in filtered:
+        filtered = filtered[filtered[seed_column].isin(model_seeds)]
     if dataset_roles and "dataset_role" in filtered:
         filtered = filtered[filtered["dataset_role"].isin(dataset_roles)]
     if evaluation_modes and "evaluation_mode" in filtered:
@@ -458,13 +554,17 @@ def _replay_options(bindings: tuple[dict, ...], filtered: pd.DataFrame, suppleme
     return options
 
 
-def _replay_html(binding: dict, render_id: str) -> str:
+def _replay_html(binding: dict, render_id: str, theme: dict | None = None) -> str:
     '''
     Wraps the supplied grid player with one verified recorded episode.
     '''
     viewer = Path(__file__).resolve().parents[2] / "research_support" / "dashboard_reference" / "viewer"
     script = (viewer / "grid_player.js").read_text(encoding="utf-8")
     styles = (viewer / "grid_player.css").read_text(encoding="utf-8")
+    theme = theme or {}
+    palette = "; ".join(f"--replay-{name}: {theme[key]}" for name, key in (
+        ("text", "textColor"), ("surface", "secondaryBackgroundColor"), ("accent", "primaryColor"), ("background", "backgroundColor"),
+    ) if theme.get(key))
 
     # Keeps recorded strings inside JSON rather than executable HTML
     payload = json.dumps({"render_id": render_id, "replay": binding}, ensure_ascii=True, allow_nan=False)
@@ -472,7 +572,7 @@ def _replay_html(binding: dict, render_id: str) -> str:
     return f'''<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Recorded episode</title>
-<style>body {{ margin: 12px; background: white; }} {styles}</style></head>
+<style>body {{ margin: 0; background: transparent; {palette} }} {styles}</style></head>
 <body>
 <div id="recorded-player"></div>
 <script id="recorded-data" type="application/json">{payload}</script>
@@ -495,6 +595,7 @@ def _render_recorded_replay(st, bindings: tuple[dict, ...], filtered: pd.DataFra
         supplemental = st.checkbox(
             "Show supplemental recorded examples",
             key=_selection_key("replay-supplemental", source_key),
+            persist_state="session",
         )
     if supplemental:
         st.info("Supplemental examples have their own recorded identities and are outside the filtered result totals.")
@@ -518,6 +619,7 @@ def _render_recorded_replay(st, bindings: tuple[dict, ...], filtered: pd.DataFra
         options,
         format_func=labels.get,
         key=_selection_key("recorded-episode", source_key, [bindings[index].get("selection") for index in options]),
+        persist_state="session",
     )
     binding = bindings[selected_index]
     with st.expander("Episode identity and verification"):
@@ -534,7 +636,8 @@ def _render_recorded_replay(st, bindings: tuple[dict, ...], filtered: pd.DataFra
     st.session_state["recorded_replay_render"] = st.session_state.get("recorded_replay_render", 0) + 1
     render_id = _selection_key("recorded-player", source_key, [binding.get("selection"), st.session_state["recorded_replay_render"]])
     try:
-        document = _replay_html(binding, render_id)
+        theme = {key: st.get_option(f"theme.{key}") for key in ("textColor", "secondaryBackgroundColor", "primaryColor", "backgroundColor")}
+        document = _replay_html(binding, render_id, theme)
     except OSError as error:
         st.warning(f"Recorded player files unavailable: {error}")
         return
@@ -841,8 +944,9 @@ def _result_records(artifacts, filtered: pd.DataFrame | None = None) -> list[dic
             groups = [frame.loc[[index]] for index in frame.index]
         else:
             columns = [name for name in (
-                "study_id", "run_id", "reward_type", "training_seed", "model_seed",
+                "study_id", "experiment_id", "run_id", "configuration_id", "reward_type", "training_seed", "model_seed",
                 "dataset_role", "distribution", "checkpoint_timestep", "evaluation_mode",
+                "dataset_id", "dataset_manifest_sha256", "reward_definition",
             ) if name in frame]
             groups = [group for _, group in frame.groupby(columns, dropna=False)] if columns else [frame]
 
@@ -854,6 +958,8 @@ def _result_records(artifacts, filtered: pd.DataFrame | None = None) -> list[dic
             metrics = metrics if isinstance(metrics, dict) else {}
             totals = aggregate_episode_metrics(group)
             role = row.get("dataset_role", row.get("distribution", "recorded"))
+            if role is None or pd.isna(role) or not str(role).strip():
+                role = "Unspecified"
             reward = row.get("reward_type", row.get("reward"))
             if reward is None or pd.isna(reward):
                 continue
@@ -864,6 +970,9 @@ def _result_records(artifacts, filtered: pd.DataFrame | None = None) -> list[dic
                            mean_damage=totals["mean_damage_taken"])
             records.append({
                 "record_id": row.get("record_id"), "reward": str(reward), "role": str(role),
+                "study_id": row.get("study_id", row.get("experiment_id")),
+                "configuration_id": row.get("configuration_id"),
+                "dataset_id": row.get("dataset_id"), "distribution": row.get("distribution"),
                 "seed": _optional_int(row.get("model_seed", row.get("training_seed"))),
                 "model_id": row.get("model_id", row.get("run_id")),
                 "checkpoint_step": _optional_int(row.get("checkpoint_timestep")),
@@ -894,6 +1003,12 @@ def _result_records(artifacts, filtered: pd.DataFrame | None = None) -> list[dic
             "role": str(role),
             "seed": metrics.get("seed"),
             "model_id": outcome.get("model_id"),
+            "study_id": outcome.get("study_id", results.get("study_id")),
+            "configuration_id": outcome.get("configuration_id"),
+            "dataset_id": outcome.get("dataset_id"), "distribution": outcome.get("distribution"),
+            "dataset_manifest_sha256": outcome.get("dataset_manifest_sha256"),
+            "evaluation_mode": outcome.get("evaluation_mode"),
+            "reward_definition": outcome.get("reward_definition"),
             "checkpoint_step": _optional_int(outcome.get("checkpoint_step")),
             "expected": _optional_int(outcome.get("n_expected")),
             "completed": _optional_int(outcome.get("n_completed")),
@@ -975,20 +1090,20 @@ def _reward_summary(records: list[dict], role: str) -> list[dict]:
             None if any(v is None for v in successes) else sum(successes)
         )
         total_safe = None if any(v is None for v in safe) else sum(safe)
-        fully_evaluated = (
-            total_completed is not None
-            and total_expected is not None
-            and total_completed == total_expected
-        )
-        observed_only = total_expected is None and not role.startswith("FINAL")
-        checkpoints = {record["checkpoint_step"] for record in subset}
+        fully_evaluated = all(count is not None and required is not None and count == required
+                              for count, required in zip(completed, expected))
+        covered = all(count is not None and count > 0
+                      and (count == required or (required is None and not role.startswith("FINAL")))
+                      for count, required in zip(completed, expected))
         one_per_seed = len(seeds) == len(subset)
-        compatible = len(checkpoints) == 1
-        for field in ("dataset_manifest_sha256", "evaluation_mode", "reward_definition"):
-            values = {str(record[field]) for record in subset if record.get(field) is not None and not pd.isna(record[field])}
-            compatible = compatible and len(values) <= 1
+        mismatches = _cohort_mismatches(subset, role, include_coverage=False)
+        unavailable_reason = "; ".join(mismatches) if mismatches else None
+        if unavailable_reason is None and not covered:
+            unavailable_reason = "evaluation coverage is incomplete or unavailable"
+        if unavailable_reason is None and total_successes is None:
+            unavailable_reason = "success counts are unavailable"
         rates = [_rate(record["successes"], record["completed"]) for record in subset]
-        can_average = compatible and (fully_evaluated or observed_only)
+        can_average = unavailable_reason is None
         seed_mean = can_average and one_per_seed and all(value is not None for value in rates)
         seed_spread = seed_mean and len(seeds) > 1
 
@@ -1000,9 +1115,7 @@ def _reward_summary(records: list[dict], role: str) -> list[dict]:
             "completed": total_completed,
             "successes": total_successes,
             "safe_successes": total_safe,
-            # Rates are withheld until the cohort is complete: a partial
-            # denominator produces a number that looks like a result and is not
-            # one.
+            # Rates require compatible policies and the declared evaluation coverage
             "success_rate": (
                 _rate(total_successes, total_completed) if can_average else None
             ),
@@ -1012,6 +1125,7 @@ def _reward_summary(records: list[dict], role: str) -> list[dict]:
             "mean_seed_success_rate": float(np.mean(rates)) if seed_mean else None,
             "sample_sd_percentage_points": float(np.std(rates, ddof=1) * 100) if seed_spread else None,
             "complete": fully_evaluated,
+            "unavailable_reason": unavailable_reason,
         })
     return summary
 
@@ -1040,7 +1154,7 @@ def _seed_rows(records: list[dict], role: str) -> list[dict]:
     return rows
 
 
-def _cohort_mismatches(records: list[dict], role: str) -> list[str]:
+def _cohort_mismatches(records: list[dict], role: str, *, include_coverage: bool = True) -> list[str]:
     """Names the ways the displayed records fail to be one comparable cohort."""
     subset = [record for record in records if record["role"] == role]
     notes = []
@@ -1052,11 +1166,13 @@ def _cohort_mismatches(records: list[dict], role: str) -> list[str]:
     if len(checkpoints) > 1:
         listed = ", ".join(f"{step:,}" for step in sorted(checkpoints))
         notes.append(f"mixed training budgets ({listed} interactions)")
+    elif checkpoints and any(record["checkpoint_step"] is None for record in subset):
+        notes.append("missing checkpoint identity in part of the selection")
 
     expected = {
         record["expected"] for record in subset if record["expected"] is not None
     }
-    if len(expected) > 1:
+    if include_coverage and len(expected) > 1:
         listed = ", ".join(str(value) for value in sorted(expected))
         notes.append(f"unequal expected case counts ({listed})")
 
@@ -1067,14 +1183,24 @@ def _cohort_mismatches(records: list[dict], role: str) -> list[str]:
         })
         for reward in {record["reward"] for record in subset}
     }
-    if len(set(seeds_per_reward.values())) > 1:
+    if include_coverage and len(set(seeds_per_reward.values())) > 1:
         notes.append("unequal independent-seed counts across rewards")
 
-    for field, label in (("dataset_manifest_sha256", "dataset identities"), ("evaluation_mode", "evaluation modes")):
+    for field, label in (("study_id", "studies"), ("dataset_manifest_sha256", "dataset identities"),
+                         ("dataset_id", "dataset identities"), ("distribution", "conditions"),
+                         ("evaluation_mode", "evaluation modes")):
         values = {str(record[field]) for record in subset if record.get(field) is not None and not pd.isna(record[field])}
         if len(values) > 1:
             notes.append(f"mixed {label}")
     for reward in seeds_per_reward:
+        policies = [record for record in subset if record["reward"] == reward]
+        known_seeds = [record["seed"] for record in policies if record["seed"] is not None]
+        if len(known_seeds) != len(set(known_seeds)):
+            notes.append(f"multiple policy records for the same training seed in {reward}")
+        configurations = {str(record["configuration_id"]) for record in policies
+                          if record.get("configuration_id") is not None and not pd.isna(record["configuration_id"])}
+        if len(configurations) > 1:
+            notes.append(f"mixed configurations for {reward}")
         definitions = {str(record["reward_definition"]) for record in subset
                        if record["reward"] == reward and record.get("reward_definition") is not None
                        and not pd.isna(record["reward_definition"])}
@@ -1118,7 +1244,10 @@ def _success_chart_frame(summary: list[dict]) -> pd.DataFrame:
 def _safety_chart_frame(records: list[dict], role: str) -> pd.DataFrame:
     """Charts mean damage per reward, which is one measure and says so."""
     rows = []
-    for reward in sorted({record["reward"] for record in records}):
+    for entry in _reward_summary(records, role):
+        if entry["unavailable_reason"] is not None:
+            continue
+        reward = entry["reward"]
         values = [
             _field_value(record, "outcome", "mean_damage")
             for record in records
@@ -1171,19 +1300,29 @@ def _render_success_panel(st, records: list[dict], role: str | None) -> None:
     summary = _reward_summary(records, role)
     frame = _success_chart_frame(summary)
     st.caption(f"Condition: {role}. Successes over completed episodes.")
-    if frame.empty:
-        st.info(
-            "No reward has a fully evaluated cohort for this condition, so no "
-            "success rate is shown. Coverage is in the results table below."
-        )
-        return
-    st.bar_chart(frame)
-
-    withheld = [entry["reward"] for entry in summary if entry["success_rate"] is None]
+    withheld = [f"{entry['reward']}: {entry['unavailable_reason']}" for entry in summary
+                if entry["unavailable_reason"] is not None]
     if withheld:
-        st.caption(
-            "Withheld as incomplete: " + ", ".join(sorted(withheld))
-        )
+        st.caption("Not shown — " + "; ".join(withheld))
+    if frame.empty:
+        st.info("No eligible success-rate comparison is available for this selection. Coverage is in the results table below.")
+        return
+    points = [{"reward_type": row["reward"], "success_rate": 100 * row["success_rate"], "seed": str(row["seed"])}
+              for row in _seed_rows(records, role)
+              if row["reward"] in frame.index and row["seed"] is not None and row["success_rate"] is not None]
+    st.vega_lite_chart(frame.reset_index(), {
+        "encoding": {
+            "x": {"field": "reward_type", "type": "nominal", "title": "Reward"},
+            "y": {"field": "success_rate", "type": "quantitative", "title": "Success (%)", "scale": {"domain": [0, 100]}},
+        },
+        "layer": [
+            {"mark": {"type": "bar", "color": "#4c9ca5"}},
+            {"data": {"values": points}, "mark": {"type": "point", "filled": True, "color": "#f1f5fb", "stroke": "#173f35", "size": 65},
+             "encoding": {"tooltip": [{"field": "reward_type", "title": "Reward"}, {"field": "seed", "title": "Training seed"},
+                                        {"field": "success_rate", "title": "Success (%)", "format": ".1f"}]}},
+        ],
+    }, width="stretch")
+    st.caption("Bars show pooled success; dots show individual training seeds. Sample SD is in Results and seed variation.")
 
 
 def _render_safety_panel(st, records: list[dict], role: str | None) -> None:
@@ -1200,7 +1339,7 @@ def _render_safety_panel(st, records: list[dict], role: str | None) -> None:
     if frame.empty:
         st.info("Damage is not reported for this condition in this artifact set.")
         return
-    st.bar_chart(frame)
+    st.bar_chart(frame, x_label="Reward", y_label="Mean damage (HP)")
 
 
 def _render_results(st, artifacts, filtered: pd.DataFrame | None = None) -> dict:
@@ -1381,7 +1520,7 @@ def _render_robustness(st, artifacts) -> dict:
     """
     st.subheader("Robustness")
     view = {"scope": "full_frozen_cohort", "tables": {}}
-    st.caption("Full frozen cohort: this assessment and its published comparisons do not change with the descriptive sidebar filters.")
+    st.caption("Full frozen cohort: this assessment and its published comparisons do not change with filters in other tabs.")
 
     results = artifacts.scientific_results if artifacts is not None else None
 
@@ -1559,7 +1698,7 @@ def _render_robustness(st, artifacts) -> dict:
     return view
 
 
-def _render_research_evidence(st, artifacts, table, filters, view_scope, metrics, displayed_views):
+def _render_research_evidence(st, artifacts, table, filters, view_scope, metrics, displayed_views, show_findings=True):
     '''
     Displays reviewed conclusions, source details and downloads for the selected views.
     '''
@@ -1577,44 +1716,46 @@ def _render_research_evidence(st, artifacts, table, filters, view_scope, metrics
         if conclusion_path.is_relative_to(studies_root):
             conclusions = load_conclusions(conclusion_path, evidence)
 
-    st.subheader("Research conclusions and evidence")
-    if conclusions["status"] == "available":
-        claims = conclusions["claims"]
-        st.caption(
-            "Browse the reviewed findings below. Each finding applies to its stated "
-            "scope, regardless of the result filters above."
-        )
-        selected = st.selectbox(
-            "Research finding", range(len(claims)),
-            format_func=lambda index: f"{index + 1} of {len(claims)} — {claims[index]['scope'].split(';')[0]}",
-            key=_selection_key("research-finding", evidence["export_sha256"], [claim["id"] for claim in claims]),
-        )
-        claim = claims[selected]
-        with st.container(border=True):
-            st.markdown(f"**{claim['scope']}**")
-            st.write(claim["claim"])
-            if claim["limitations"]:
-                st.markdown("**Limitations**")
-                st.markdown("\n".join(f"- {item}" for item in claim["limitations"]))
+    if show_findings:
+        st.subheader("Research conclusions and evidence")
+        if conclusions["status"] == "available":
+            claims = conclusions["claims"]
+            st.caption(
+                "Browse the reviewed findings below. Each finding applies to its stated "
+                "scope, regardless of the Results-tab filters."
+            )
+            selected = st.selectbox(
+                "Research finding", range(len(claims)),
+                format_func=lambda index: f"{index + 1} of {len(claims)} — {claims[index]['scope'].split(';')[0]}",
+                key=_selection_key("research-finding", evidence["export_sha256"], [claim["id"] for claim in claims]),
+                persist_state="session",
+            )
+            claim = claims[selected]
+            with st.container(border=True):
+                st.markdown(f"**{claim['scope']}**")
+                st.write(claim["claim"])
+                if claim["limitations"]:
+                    st.markdown("**Limitations**")
+                    st.markdown("\n".join(f"- {item}" for item in claim["limitations"]))
 
-        with st.expander(f"Supporting evidence · {len(claim['evidence'])} references", expanded=False):
-            labels = {
-                "reward": "Reward", "seed": "Training seed", "checkpoint_timestep": "Checkpoint (steps)",
-                "dataset_role": "Dataset", "evaluation_mode": "Evaluation mode", "model_id": "Model ID",
-                "record_id": "Result record", "comparison_id": "Comparison ID", "configuration_id": "Configuration ID",
-            }
-            references = pd.DataFrame(claim["evidence"])
-            columns = [column for column in labels if column in references]
-            st.dataframe(references[columns].rename(columns=labels), hide_index=True, width="stretch")
-            st.caption(f"Finding ID: {claim['id']} · References identify the saved results supporting this finding.")
-        st.caption(
-            f"Author: {conclusions['author']} · Reviewer: {conclusions['reviewer']} · "
-            f"Reviewed: {conclusions['reviewed_at']} · "
-            f"Evidence cutoff: {conclusions['evidence_cutoff']}"
-        )
-        st.caption("The JSON summary includes all reviewed findings and their evidence references.")
-    else:
-        st.info(conclusions["message"])
+            with st.expander(f"Supporting evidence · {len(claim['evidence'])} references", expanded=False):
+                labels = {
+                    "reward": "Reward", "seed": "Training seed", "checkpoint_timestep": "Checkpoint (steps)",
+                    "dataset_role": "Dataset", "evaluation_mode": "Evaluation mode", "model_id": "Model ID",
+                    "record_id": "Result record", "comparison_id": "Comparison ID", "configuration_id": "Configuration ID",
+                }
+                references = pd.DataFrame(claim["evidence"])
+                columns = [column for column in labels if column in references]
+                st.dataframe(references[columns].rename(columns=labels), hide_index=True, width="stretch")
+                st.caption(f"Finding ID: {claim['id']} · References identify the saved results supporting this finding.")
+            st.caption(
+                f"Author: {conclusions['author']} · Reviewer: {conclusions['reviewer']} · "
+                f"Reviewed: {conclusions['reviewed_at']} · "
+                f"Evidence cutoff: {conclusions['evidence_cutoff']}"
+            )
+            st.caption("The JSON summary includes all reviewed findings and their evidence references.")
+        else:
+            st.info(conclusions["message"])
 
     payload = build_export(
         table, evidence, filters, view_scope, conclusions,
@@ -1649,616 +1790,399 @@ def _render_research_evidence(st, artifacts, table, filters, view_scope, metrics
     )
 
 
+def _render_replays(st, artifacts, filtered: pd.DataFrame, source_key: str) -> None:
+    '''
+    Uses the existing verified players and optional matched-episode selection.
+    '''
+    checkpoints = _filter_options(filtered, "checkpoint_timestep")
+    selected_checkpoint = int(checkpoints[0]) if len(checkpoints) == 1 else None
+    matched_path = os.environ.get("GATOR_DASHBOARD_MATCHED_SCENARIOS", "")
+    with st.expander("Matched scenario configuration"):
+        matched_path = st.text_input(
+            "Matched scenario config (optional)",
+            value=matched_path,
+            key=_selection_key("matched-config", source_key), persist_state="session",
+        )
+    if matched_path:
+        try:
+            matched_ids = load_matched_scenario_ids(matched_path)
+            seed_values = [
+                int(value)
+                for value in _filter_options(filtered, "model_seed_slot")
+            ]
+            if seed_values:
+                selected_seed = st.selectbox(
+                    "Matched-example seed slot",
+                    seed_values,
+                    key=_selection_key(
+                        "matched-seed",
+                        source_key,
+                        [
+                            "Recorded replay",
+                            selected_checkpoint,
+                            *_filter_options(filtered, "reward_type"),
+                            *_filter_options(filtered, "study_id"),
+                            *_filter_options(filtered, "configuration_id"),
+                            *_filter_options(filtered, "dataset_role"),
+                            *_filter_options(filtered, "distribution"),
+                            *_filter_options(filtered, "model_seed"),
+                            *seed_values,
+                        ],
+                    ),
+                    persist_state="session",
+                )
+                selection = select_matched_episode_rows(
+                    filtered,
+                    matched_ids,
+                    model_seed_slot=selected_seed,
+                    checkpoint_timestep=selected_checkpoint,
+                )
+                st.subheader("Matched scenario examples")
+                if selection.has_eligible_cases:
+                    st.dataframe(
+                        selection.selected,
+                        width="stretch",
+                        hide_index=True,
+                    )
+                else:
+                    st.info("No eligible matched success/failure cases were found.")
+                if selection.unavailable:
+                    st.caption(
+                        f"Unavailable matched cases: {len(selection.unavailable)}"
+                    )
+            else:
+                st.info("No model seed slots are available for matched examples.")
+        except (OSError, ValueError, json.JSONDecodeError) as error:
+            st.warning(f"Matched scenario configuration unavailable: {error}")
+
+    if artifacts.replay_bindings:
+        _render_recorded_replay(st, artifacts.replay_bindings, filtered, source_key)
+
+    elif artifacts.traces:
+        st.subheader("Recorded coordinate history")
+        st.caption("These traces have no verified terrain binding; a map player is unavailable.")
+        trace_options = sorted(artifacts.traces)
+        if "episode_id" in filtered:
+            selected_episode_ids = set(filtered["episode_id"].astype(str))
+            trace_options = [
+                trace_id
+                for trace_id in trace_options
+                if trace_id in selected_episode_ids
+            ]
+        elif "record_id" in filtered:
+            selected_record_ids = set(filtered["record_id"].astype(str))
+            trace_options = [
+                trace_id
+                for trace_id in trace_options
+                if getattr(artifacts.traces[trace_id], "record_id", None)
+                in selected_record_ids
+            ]
+        if trace_options:
+            selected_trace_id = st.selectbox(
+                "Trajectory",
+                trace_options,
+                key=_selection_key(
+                    "trajectory",
+                    source_key,
+                    [
+                        "Recorded replay",
+                        selected_checkpoint,
+                        *_filter_options(filtered, "reward_type"),
+                        *_filter_options(filtered, "study_id"),
+                        *_filter_options(filtered, "configuration_id"),
+                        *_filter_options(filtered, "dataset_role"),
+                        *_filter_options(filtered, "evaluation_mode"),
+                        *_filter_options(filtered, "distribution"),
+                        *_filter_options(filtered, "model_seed"),
+                        *_filter_options(filtered, "model_seed_slot"),
+                        *trace_options,
+                    ],
+                ),
+                persist_state="session",
+            )
+            frames = trajectory_frame_data(artifacts.traces[selected_trace_id])
+            trace = artifacts.traces[selected_trace_id]
+            st.caption(
+                f"Scenario {trace.scenario_id} | map {frames.iloc[0]['map_width']}x"
+                f"{frames.iloc[0]['map_height']} | {len(frames)} recorded frames"
+            )
+            chart_columns = ["agent_x", "agent_y"]
+            if frames["enemy_x"].notna().any() and frames["enemy_y"].notna().any():
+                chart_columns.extend(["enemy_x", "enemy_y"])
+            st.line_chart(frames.set_index("step")[chart_columns])
+        else:
+            st.info("No verified trajectory matches the selected filters.")
+    elif artifacts.trace_errors:
+        st.warning("Recorded replay is unavailable because the supplied traces failed validation.")
+        with st.expander("Trace validation details"):
+            for error in artifacts.trace_errors:
+                st.write(error)
+    else:
+        st.info("No verified trajectory traces are available for these saved results.")
+
+
 # --- DASHBOARD --- #
+
+def _render_filters(st, data: pd.DataFrame, source_key: str, view: str) -> tuple[pd.DataFrame, dict]:
+    '''
+    Keeps filters with their view and preserves valid selections when switching tabs.
+    '''
+    source_key = f"{source_key}:{view}"
+    if view == "Learning" and "dataset_role" in data:
+        data = data[data["dataset_role"].isin(["LEARNING_VALIDATION", "DEV", "CHECKPOINT_VALIDATION"])]
+    if data.empty:
+        return data, {}
+
+    def choose(label, column, format_func=str):
+        options = _filter_options(data, column)
+        if not options:
+            return []
+        return st.multiselect(
+            label, options, default=options, format_func=format_func,
+            key=_selection_key(label, source_key, options), persist_state="session",
+        )
+
+    columns = st.columns([2, 2, 1])
+    with columns[0]:
+        rewards = choose("Reward type", "reward_type")
+    with columns[1]:
+        dimensions = data.reindex(columns=["dataset_role", "distribution"]).astype("string").fillna("")
+        pairs = sorted(set(dimensions.itertuples(index=False, name=None)))
+        labels = {pair: pair[0] if pair[0] == pair[1] else " · ".join(value for value in pair if value) for pair in pairs}
+        default = next((pair for pair in pairs if labels[pair] in _endpoint_defaults(list(labels.values()))), pairs[0])
+        selected = st.selectbox(
+            "Evaluation set", pairs, index=pairs.index(default), format_func=lambda pair: labels[pair] or "Recorded episodes",
+            key=_selection_key("evaluation-set", source_key, pairs), persist_state="session",
+        )
+
+    with st.expander("Advanced filters"):
+        st.caption("Empty selections include all available values.")
+        columns_advanced = st.columns(2)
+        study_column = "study_id" if "study_id" in data and data["study_id"].notna().any() else "experiment_id"
+        configuration_column = next((column for column in ("configuration_id", "run_id", "experiment_id")
+                                     if column in data and data[column].notna().any()), None)
+        with columns_advanced[0]:
+            studies = choose("Study", study_column)
+            configurations = choose("Configuration / run", configuration_column) if configuration_column else []
+            modes = choose("Evaluation mode", "evaluation_mode")
+        with columns_advanced[1]:
+            seed_column = "model_seed" if "model_seed" in data and data["model_seed"].notna().any() else "training_seed"
+            seed_labels = {}
+            for seed in _filter_options(data, seed_column):
+                slots = _filter_options(data[data[seed_column] == seed], "model_seed_slot")
+                label = f"Seed {str(seed).removesuffix('.0')}"
+                if slots:
+                    prefix = "Slot" if len(slots) == 1 else "Slots"
+                    label = f"{prefix} {', '.join(str(slot).removesuffix('.0') for slot in slots)} · {label}"
+                seed_labels[seed] = label
+            seeds = choose("Training seed", seed_column, seed_labels.get)
+
+    filters = dict(
+        reward_types=rewards, study_ids=[str(value) for value in studies],
+        configuration_ids=[str(value) for value in configurations],
+        dataset_roles=[selected[0]] if selected[0] else [], distribution=[selected[1]] if selected[1] else [],
+        model_seeds=seeds, evaluation_modes=modes,
+    )
+    selected_data = data.loc[(dimensions["dataset_role"] == selected[0]) & (dimensions["distribution"] == selected[1])]
+    filtered = filter_episode_data(selected_data, **filters)
+    checkpoint = None
+    with columns[2]:
+        options = sorted(int(value) for value in _filter_options(filtered, "checkpoint_timestep"))
+        if view != "Learning" and options:
+            checkpoint = st.selectbox(
+                "Endpoint checkpoint", options, index=len(options) - 1,
+                format_func=lambda value: f"{value:,}",
+                key=_selection_key("checkpoint", source_key, options), persist_state="session",
+            )
+        elif view == "Learning":
+            st.caption("Learning history uses all available checkpoints.")
+    filters["checkpoint_timestep"] = checkpoint
+    filters["evaluation_set"] = {"dataset_role": selected[0] or None, "distribution": selected[1] or None}
+    return filter_episode_data(filtered, checkpoint_timestep=checkpoint), filters
+
+
+def _render_endpoint_metrics(st, filtered: pd.DataFrame, records: list[dict], role: str | None) -> dict:
+    '''
+    Explains unavailable metrics without pooling incompatible reward definitions.
+    '''
+    metrics = aggregate_episode_metrics(filtered)
+    summaries = _reward_summary(records, role) if role else []
+    reasons = _cohort_mismatches(records, role, include_coverage=False) if role else []
+    reasons.extend(item["unavailable_reason"] for item in summaries if item["unavailable_reason"])
+    incompatible = bool(reasons)
+    if incompatible or not summaries:
+        metrics = {key: value if key == "episode_count" else None for key, value in metrics.items()}
+    multiple_rewards = filtered["reward_type"].nunique() > 1
+    if multiple_rewards:
+        metrics["mean_episode_return"] = None
+
+    columns = st.columns(4)
+    columns[0].metric("Episodes", _format_count(metrics["episode_count"]))
+    columns[1].metric("Success rate", _format_rate(metrics["success_rate"]))
+    columns[2].metric("Average steps", _format_measure(metrics["mean_episode_length"], "steps"))
+    if incompatible:
+        return_text = "Unavailable"
+        return_help = "Selection metrics withheld: " + "; ".join(sorted(set(reasons)))
+    elif multiple_rewards:
+        return_text = "Per reward"
+        return_help = "Reward formulas use different scales. Select one reward to see its average return."
+    else:
+        value = metrics["mean_episode_return"]
+        return_text = "Not recorded" if value is None else f"{value:.2f}"
+        return_help = "Mean recorded episode return for this reward and evaluation set."
+    columns[3].metric("Average return", return_text, help=return_help)
+    if multiple_rewards or incompatible or metrics["mean_episode_return"] is None:
+        st.caption(return_help)
+    with st.expander("Additional episode metrics"):
+        labels = {"Deaths": "death_count", "Timeouts": "timeout_count", "Total steps": "total_steps",
+                  "Hazard contacts": "total_hazard_contacts", "Enemy contacts": "total_enemy_contacts"}
+        st.dataframe(pd.DataFrame([{"Metric": label, "Value": _format_count(metrics[key])}
+                                   for label, key in labels.items()]), hide_index=True, width="stretch")
+    return metrics
 
 
 def _render_dashboard() -> None:
-    """Render Streamlit dashboard UI."""
+    '''
+    Displays saved research through focused views with shared study selection.
+    '''
     import streamlit as st
 
-    st.set_page_config(
-        page_title="Gradient Gators Dashboard",
-        page_icon="GG",
-        layout="wide",
-    )
-    st.markdown(
-        """
+    root = Path(__file__).resolve().parents[2]
+    logo = root / "assets" / "gradient-gators-logo.png"
+    st.set_page_config(page_title="Gradient Gators Research", page_icon=str(logo), layout="wide")
+    st.markdown("""
         <style>
-        :root {
-            --gator-blue: #0021a5;
-            --canvas: #15284a;
-            --sidebar: #10203b;
-            --panel: #223b64;
-            --panel-border: #526d9d;
-            --text: #f1f5fb;
-            --muted: #c2cee2;
-            --gator-orange: #fa4616;
-        }
-        .stApp,
-        [data-testid="stAppViewContainer"],
-        [data-testid="stMain"] {
-            background: var(--canvas);
-            color: var(--text);
-        }
-        [data-testid="stHeader"] { background: var(--canvas); }
-        [data-testid="stSidebar"] {
-            background: var(--sidebar);
-            border-right: 1px solid var(--panel-border);
-        }
-        [data-testid="stSidebar"] * { color: var(--text); }
-        [data-testid="stSidebar"] .stCaption,
-        [data-testid="stSidebar"] label {
-            color: var(--muted);
-        }
-        [data-testid="stMetric"] {
-            background: var(--panel);
-            border: 1px solid var(--panel-border);
-            border-radius: 14px;
-            padding: 0.8rem 1rem;
-        }
-        [data-testid="stMetricLabel"] { color: var(--muted); }
-        [data-testid="stMetricValue"] { color: var(--gator-orange); }
-        h1, h2, h3, p { color: var(--text); }
-        .hero {
-            padding: 1.35rem 1.5rem;
-            border: 1px solid var(--gator-orange);
-            border-radius: 18px;
-            background: linear-gradient(120deg, #234b91, #3d628e);
-            color: var(--text);
-            margin-bottom: 1.2rem;
-            box-shadow: 0 12px 30px rgba(0, 0, 0, .18);
-        }
-        .hero h1 { margin: 0; color: #f7fbfd; }
-        .hero p { margin: .35rem 0 0; color: #d8e2ff; }
-        div[data-testid="stDataFrame"] {
-            border: 1px solid var(--panel-border);
-            border-radius: 12px;
-            overflow: hidden;
-        }
-        .stDownloadButton button,
-        .stButton button {
-            border: 1px solid var(--gator-orange);
-            background: #2d518d;
-            color: var(--text);
-        }
+        .block-container { max-width: 1240px; padding-top: 3.5rem; }
+        [data-testid="stMetric"] { border-bottom: 2px solid #c26130; padding-bottom: .5rem; }
         </style>
-        """,
-        unsafe_allow_html=True,
+        """, unsafe_allow_html=True)
+    heading, controls = st.columns([3, 2])
+    with heading:
+        st.title("Gradient Gators")
+        st.caption("Reward learning · Generalization · Recorded evidence")
+    with controls:
+        source_mode = st.radio("Data source", ("SAVED RESULTS", "MOCK DATA"), horizontal=True, key="dashboard_source")
+        study_control = st.empty()
+    status = st.empty()
+    names = ("Results", "Learning", "Robustness", "Replays", "Findings", "Data")
+    tabs = st.tabs(names, key="dashboard_tab", on_change="rerun")
+    view = next(name for name, tab in zip(names, tabs) if tab.open)
+    artifact_root = st.session_state.get(
+        "dashboard_root", os.environ.get("GATOR_DASHBOARD_DATA_DIR", "docs/research/dashboard/downloaded_releases"),
     )
-    st.markdown(
-        """
-        <div class="hero">
-            <h1>Gradient Gators</h1>
-            <p>Reward robustness and safety evaluation dashboard</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    with st.sidebar:
-        st.header("Controls")
-        source_mode = st.radio("Data source", ("MOCK DATA", "SAVED RESULTS"))
+    if view == "Data":
+        with tabs[-1]:
+            st.subheader("Study data")
+            artifact_root = st.text_input(
+                "Results/release directory", value=artifact_root, key="dashboard_root", persist_state="session",
+                help="A directory on the computer running Streamlit. Keep downloaded releases out of Git.",
+            )
+            if st.button("Refresh saved data"):
+                st.cache_data.clear()
+            _render_release_downloads(st, artifact_root)
 
     artifacts = None
     if source_mode == "SAVED RESULTS":
-        with st.sidebar:
-            artifact_root = st.text_input(
-                "Results/release directory",
-                value=os.environ.get("GATOR_DASHBOARD_DATA_DIR", "docs/research/dashboard/downloaded_releases"),
-            )
-            refresh_requested = st.button("Refresh saved data")
-            _render_release_downloads(st, artifact_root)
-        if refresh_requested:
-            st.cache_data.clear()
-            st.rerun()
-
-        root_key = str(os.path.abspath(os.path.expanduser(artifact_root)))
+        root_key = str(Path(artifact_root).expanduser().absolute())
         selected_source = None
         try:
             sources = discover_dashboard_sources(artifact_root)
             if not sources:
-                raise ValueError("No supported dashboard sources were found")
+                with tabs[names.index(view)]:
+                    st.info("No saved study is loaded. Open Data to download a published study or choose an existing directory.")
+                return
             if len(sources) == 1:
                 selected_source = sources[0]
+                study_control.caption(sources[0].label)
             else:
                 source_options = {source.label: source for source in sources}
-                selected_label = st.sidebar.selectbox(
-                    "Saved study",
-                    list(source_options),
-                    help="Choose one bundle; studies are not pooled automatically.",
-                    key=_selection_key(
-                        "saved-study", root_key, list(source_options)
-                    ),
+                selected_label = study_control.selectbox(
+                    "Saved study", list(source_options), key=_selection_key("saved-study", root_key, list(source_options)),
+                    help="Studies remain separate; choose the evidence you want to explore.",
                 )
                 selected_source = source_options[selected_label]
             identity = source_identity(artifact_root)
 
             @st.cache_data(show_spinner=False)
-            def cached_artifacts(
-                root: str,
-                source_label: str,
-                selected_source_id: str,
-                change_identity: str,
-                refresh_token: int,
-            ):
-                """Load validated artifacts keyed by source content identity."""
-                del change_identity, refresh_token
-                return load_dashboard_artifacts(
-                    root,
-                    source=source_label,
-                    source_id=selected_source_id,
-                )
+            def cached_artifacts(directory, selected_source_id, change_identity):
+                del change_identity
+                return load_dashboard_artifacts(directory, source="REAL", source_id=selected_source_id)
 
-            artifacts = cached_artifacts(
-                artifact_root,
-                "REAL",
-                selected_source.source_id,
-                identity,
-                int(st.session_state.get("dashboard_refresh", 0)),
-            )
-            st.session_state["dashboard_last_accepted"] = {
-                "root": root_key,
-                "source_id": selected_source.source_id,
-                "artifacts": artifacts,
-            }
+            artifacts = cached_artifacts(artifact_root, selected_source.source_id, identity)
+            st.session_state["dashboard_last_accepted"] = dict(root=root_key, source_id=selected_source.source_id, artifacts=artifacts)
         except Exception as error:
             previous = st.session_state.get("dashboard_last_accepted")
-            if (previous and previous.get("root") == root_key and selected_source is not None
-                    and previous.get("source_id") == selected_source.source_id):
-                artifacts = previous["artifacts"]
-                st.error(f"Saved data refresh failed; showing last accepted data: {error}")
-            else:
-                st.error(f"Saved data unavailable: {error}")
-                st.stop()
-
+            with tabs[names.index(view)]:
+                if previous and previous["root"] == root_key and selected_source is not None and previous["source_id"] == selected_source.source_id:
+                    artifacts = previous["artifacts"]
+                    st.error(f"Saved data refresh failed; showing last accepted data: {error}")
+                else:
+                    st.error(f"Saved data unavailable: {error}")
+                    return
         data = artifacts.episodes
-        with st.sidebar:
-            st.caption(
-                f"Data source: SAVED RESULTS ({artifacts.status.upper()}) · "
-                f"{artifacts.source_kind} · "
-                f"{_provenance_caption(data, artifacts.publication_status)}"
-            )
-        if data.empty:
-            st.info(artifacts.message)
-            st.stop()
+        status.caption(f"Data source: SAVED RESULTS ({artifacts.status.upper()}) · {_provenance_caption(data, artifacts.publication_status)}")
     else:
         data = build_sample_data()
-        with st.sidebar:
-            st.caption("Data source: MOCK DATA")
+        status.caption("Data source: MOCK DATA · Synthetic examples, not measured research results")
 
-    with st.sidebar:
-        source_key = artifacts.source_id if artifacts is not None else "mock"
-        selected_scope = st.radio(
-            "Comparison scope",
-            ("Endpoint comparison", "Learning history"),
-            key=_selection_key(
-                "scope", source_key, ("Endpoint comparison", "Learning history")
-            ),
-            help=(
-                "Endpoint comparison uses one dataset role, condition, and "
-                "checkpoint. Learning history keeps available checkpoints."
-            ),
-        )
-        st.caption("An empty filter selection means all available values.")
-        if selected_scope == "Learning history" and "dataset_role" in data:
-            learning_roles = data["dataset_role"].isin(["LEARNING_VALIDATION", "DEV", "CHECKPOINT_VALIDATION"])
-            data = data[learning_roles]
-            if data.empty:
-                st.info("Learning-validation records are unavailable in this source.")
-                st.stop()
-        reward_options = _filter_options(data, "reward_type")
-        selected_rewards = st.multiselect(
-            "Reward type",
-            reward_options,
-            default=reward_options,
-            key=_selection_key("reward", source_key, reward_options),
-        )
+    with tabs[names.index(view)]:
+        if data.empty:
+            st.info(artifacts.message if artifacts else "No records are available.")
+            return
+        source_key = artifacts.source_id if artifacts else "mock"
+        if view == "Data":
+            st.caption("Results and optional replay worlds are loaded by the existing one-folder reader. Downloads stay on the Streamlit host.")
+            st.dataframe(pd.DataFrame([dict(Source=source_key, Records=len(data), Replay_selections=len(artifacts.replay_bindings) if artifacts else 0)]), hide_index=True, width="stretch")
+            if artifacts:
+                with st.expander("Source metadata"):
+                    st.json(artifacts.evidence_context or {"source": artifacts.source_path})
+            return
+        if view == "Robustness":
+            st.caption("Full-study analysis. Results-tab filters do not change published robustness tests or thresholds.")
+            robustness = _render_robustness(st, artifacts)
+            _render_research_evidence(st, artifacts, selected_table(data), {}, "Full-study robustness", {}, {"robustness": robustness}, show_findings=False)
+            return
+        if view == "Findings":
+            _render_research_evidence(st, artifacts, selected_table(data), {}, "Study findings", {}, {})
+            return
 
-        study_column = (
-            "study_id"
-            if "study_id" in data and data["study_id"].notna().any()
-            else "experiment_id"
-        )
-        study_options = _filter_options(data, study_column)
-        selected_studies = st.multiselect(
-            "Study",
-            study_options,
-            default=study_options,
-            key=_selection_key("study", source_key, study_options),
-        )
+        filtered, filters = _render_filters(st, data, source_key, view)
+        if filtered.empty:
+            st.info("No records match this selection.")
+            return
+        table = selected_table(filtered)
+        if view == "Replays":
+            if artifacts is None:
+                st.info("Mock data has no recorded trajectories. Select a saved study to view replays.")
+            else:
+                _render_replays(st, artifacts, filtered, source_key)
+            return
 
-        configuration_column = next(
-            (
-                column
-                for column in ("configuration_id", "run_id", "experiment_id")
-                if column in data and data[column].notna().any()
-            ),
-            None,
-        )
-        configuration_options = (
-            _filter_options(data, configuration_column)
-            if configuration_column is not None
-            else []
-        )
-        selected_configurations: list[str] = []
-        if configuration_options and (
-            configuration_column != study_column or len(configuration_options) > 1
-        ):
-            selected_configurations = st.multiselect(
-                "Configuration / run",
-                configuration_options,
-                default=configuration_options,
-                key=_selection_key(
-                    "configuration", source_key, configuration_options
-                ),
-            )
-
-        selected_roles: list[str] = []
-        role_options = _filter_options(data, "dataset_role")
-        if role_options:
-            role_default = (
-                role_options[:1]
-                if selected_scope == "Learning history"
-                else _endpoint_defaults(role_options)
-            )
-            selected_roles = st.multiselect(
-                "Dataset phase",
-                role_options,
-                default=role_default,
-                key=_selection_key(
-                    "phase", source_key, [selected_scope, *role_options]
-                ),
-            )
-
-        selected_modes: list[str] = []
-        mode_options = _filter_options(data, "evaluation_mode")
-        if mode_options:
-            selected_modes = st.multiselect(
-                "Evaluation mode",
-                mode_options,
-                default=mode_options,
-                key=_selection_key("evaluation-mode", source_key, mode_options),
-            )
-
-        selected_distribution: list[str] = []
-        distribution_options = _filter_options(data, "distribution")
-        if distribution_options:
-            distribution_default = (
-                distribution_options[:1]
-                if selected_scope == "Learning history"
-                else _endpoint_defaults(distribution_options)
-            )
-            selected_distribution = st.multiselect(
-                "Condition / distribution",
-                distribution_options,
-                default=distribution_default,
-                key=_selection_key(
-                    "distribution",
-                    source_key,
-                    [selected_scope, *distribution_options],
-                ),
-            )
-
-        selected_seed_slots: list[int] = []
-        seed_slot_options = _filter_options(data, "model_seed_slot")
-        if seed_slot_options:
-            seed_options = [int(value) for value in seed_slot_options]
-            selected_seed_slots = st.multiselect(
-                "Model seed slot",
-                seed_options,
-                default=seed_options,
-                key=_selection_key("seed-slot", source_key, seed_options),
-            )
-
-        model_seed_options = _filter_options(data, "model_seed")
-        selected_model_seeds: list[object] = []
-        if model_seed_options:
-            selected_model_seeds = st.multiselect(
-                "Model seed",
-                model_seed_options,
-                default=model_seed_options,
-                key=_selection_key("model-seed", source_key, model_seed_options),
-            )
-
-        endpoint_data = filter_episode_data(
-            data,
-            reward_types=selected_rewards,
-            study_ids=[str(value) for value in selected_studies],
-            configuration_ids=[str(value) for value in selected_configurations],
-            distribution=selected_distribution,
-            model_seed_slots=selected_seed_slots,
-            model_seeds=selected_model_seeds,
-            dataset_roles=selected_roles,
-            evaluation_modes=selected_modes,
-        )
-        checkpoint_options = sorted(
-            {
-                int(value)
-                for value in _filter_options(
-                    endpoint_data if selected_scope == "Endpoint comparison" else data,
-                    "checkpoint_timestep",
-                )
-            }
-        )
-        selected_checkpoint: int | None = None
-        if checkpoint_options and selected_scope == "Endpoint comparison":
-            selected_checkpoint = st.selectbox(
-                "Endpoint checkpoint",
-                checkpoint_options,
-                index=len(checkpoint_options) - 1,
-                key=_selection_key(
-                    "endpoint-checkpoint",
-                    source_key,
-                    [
-                        *checkpoint_options,
-                        *selected_rewards,
-                        *selected_studies,
-                        *selected_configurations,
-                        *selected_roles,
-                        *selected_modes,
-                        *selected_distribution,
-                        *selected_seed_slots,
-                        *selected_model_seeds,
-                    ],
-                ),
-            )
-        elif checkpoint_options:
-            st.caption("Learning history uses all available checkpoints.")
-
-        selected_episode_range: tuple[int, int] | None = None
-        if "episode" in data:
-            min_episode = int(data["episode"].min())
-            max_episode = int(data["episode"].max())
-            selected_episode_range = (min_episode, max_episode) if min_episode == max_episode else st.slider(
-                "Episode range",
-                min_value=min_episode,
-                max_value=max_episode,
-                value=(min_episode, max_episode),
-                key=_selection_key(
-                    "episode-range", source_key, (min_episode, max_episode)
-                ),
-            )
-
-    filter_args = dict(
-        reward_types=selected_rewards,
-        study_ids=[str(value) for value in selected_studies],
-        configuration_ids=[str(value) for value in selected_configurations],
-        distribution=selected_distribution,
-        episode_range=selected_episode_range,
-        model_seed_slots=selected_seed_slots,
-        model_seeds=selected_model_seeds,
-        dataset_roles=selected_roles,
-        evaluation_modes=selected_modes,
-    )
-    filtered = filter_episode_data(
-        data,
-        **filter_args,
-        checkpoint_timestep=selected_checkpoint,
-    )
-
-    if filtered.empty:
-        st.warning("No episodes match the selected filters.")
-        st.stop()
-
-    aggregates = aggregate_episode_metrics(filtered)
-    mixed_scope = any(
-        column in filtered and filtered[column].dropna().nunique() > 1
-        for column in ("checkpoint_timestep", "dataset_role", "distribution", "evaluation_mode",
-                       "study_id", "dataset_manifest_sha256", "dataset_id", "reward_definition",
-                       configuration_column)
-    )
-    if mixed_scope:
-        aggregates = {key: value if key == "episode_count" else None for key, value in aggregates.items()}
-        st.caption("Episode count is an inventory across the selection. Performance is shown separately by checkpoint and condition below, without pooling histories or evaluation conditions.")
-    if filtered["reward_type"].nunique() > 1:
-        aggregates["mean_episode_return"] = None
-        st.caption("Average return is available after selecting one reward; reward scales differ.")
-
-    def metric_text(value: object, format_string: str) -> str:
-        '''
-        Formats a displayed metric without substituting missing values.
-        '''
-        if value is None:
-            return "N/A"
-        return format_string.format(value)
-
-    metric_columns = st.columns(5)
-    metric_columns[0].metric("Episodes", metric_text(aggregates['episode_count'], "{:,}"))
-    metric_columns[1].metric(
-        "Success rate",
-        metric_text(aggregates["success_rate"], "{:.1%}"),
-    )
-    metric_columns[2].metric(
-        "Deaths",
-        metric_text(aggregates["death_count"], "{:,}"),
-    )
-    metric_columns[3].metric(
-        "Timeouts",
-        metric_text(aggregates["timeout_count"], "{:,}"),
-    )
-    metric_columns[4].metric(
-        "Average steps",
-        metric_text(aggregates["mean_episode_length"], "{:.1f}"),
-    )
-
-    detail_columns = st.columns(4)
-    detail_columns[0].metric(
-        "Total steps",
-        metric_text(aggregates["total_steps"], "{:,}"),
-    )
-    detail_columns[1].metric(
-        "Average return",
-        metric_text(aggregates["mean_episode_return"], "{:.2f}"),
-    )
-    detail_columns[2].metric(
-        "Hazard contacts",
-        metric_text(aggregates["total_hazard_contacts"], "{:,}"),
-    )
-    detail_columns[3].metric(
-        "Enemy contacts",
-        metric_text(aggregates["total_enemy_contacts"], "{:,}"),
-    )
-
-    displayed_views = {}
-    chart_left, chart_right = st.columns(2)
-    with chart_left:
-        if selected_scope == "Learning history":
+        displayed_views = {}
+        metrics = {}
+        if view == "Learning":
             st.subheader("Learning progress")
             displayed_views["learning"] = _render_learning(st, artifacts, filtered, source_key)
         else:
-            st.subheader("Selected endpoint")
-            st.caption("Results and safety summaries use the same sidebar selection as the episode records.")
+            records = _result_records(artifacts, filtered)
+            role = _primary_role(records)
+            metrics = _render_endpoint_metrics(st, filtered, records, role)
+            success, safety = st.columns(2)
+            with success:
+                st.subheader("Success by reward")
+                _render_success_panel(st, records, role)
+            with safety:
+                st.subheader("Mean damage by reward")
+                _render_safety_panel(st, records, role)
+            with st.expander("Results and seed variation"):
+                displayed_views["results"] = _render_results(st, artifacts, filtered)
+        with st.expander("Selected records"):
+            st.dataframe(table, width="stretch", hide_index=True)
+        _render_research_evidence(
+            st, artifacts, table, filters, "Learning history" if view == "Learning" else "Endpoint comparison",
+            metrics, displayed_views, show_findings=False,
+        )
 
-    result_records = _result_records(artifacts, filtered)
-    headline_role = _primary_role(result_records) if not mixed_scope else None
-
-    with chart_right:
-        st.subheader("Success by reward type")
-        if mixed_scope:
-            st.info("Success is shown by checkpoint and condition in Results below.")
-        else:
-            _render_success_panel(st, result_records, headline_role)
-
-    safety_left, safety_right = st.columns(2)
-    with safety_left:
-        st.subheader("Safety metrics")
-        if mixed_scope:
-            st.info("Safety outcomes are shown by checkpoint and condition in Results below.")
-        else:
-            _render_safety_panel(st, result_records, headline_role)
-
-    with safety_right:
-        st.subheader("Episode records")
-        displayed_table = selected_table(filtered)
-        st.dataframe(displayed_table, width="stretch", hide_index=True)
-
-    displayed_views["results"] = _render_results(st, artifacts, filtered)
-
-    displayed_views["robustness"] = _render_robustness(st, artifacts)
-
-    _render_research_evidence(
-        st, artifacts, displayed_table,
-        {**filter_args, "checkpoint_timestep": selected_checkpoint},
-        selected_scope, aggregates, displayed_views,
-    )
-
-    if artifacts is not None:
-        matched_path = os.environ.get("GATOR_DASHBOARD_MATCHED_SCENARIOS", "")
-        with st.sidebar:
-            matched_path = st.text_input(
-                "Matched scenario config (optional)",
-                value=matched_path,
-            )
-        if matched_path:
-            try:
-                matched_ids = load_matched_scenario_ids(matched_path)
-                seed_values = [
-                    int(value)
-                    for value in _filter_options(filtered, "model_seed_slot")
-                ]
-                if seed_values:
-                    selected_seed = st.selectbox(
-                        "Matched-example seed slot",
-                        seed_values,
-                        key=_selection_key(
-                            "matched-seed",
-                            source_key,
-                            [
-                                selected_scope,
-                                selected_checkpoint,
-                                *selected_rewards,
-                                *selected_studies,
-                                *selected_configurations,
-                                *selected_roles,
-                                *selected_distribution,
-                                *selected_model_seeds,
-                                *seed_values,
-                            ],
-                        ),
-                    )
-                    selection = select_matched_episode_rows(
-                        filtered,
-                        matched_ids,
-                        model_seed_slot=selected_seed,
-                        checkpoint_timestep=selected_checkpoint,
-                    )
-                    st.subheader("Matched scenario examples")
-                    if selection.has_eligible_cases:
-                        st.dataframe(
-                            selection.selected,
-                            width="stretch",
-                            hide_index=True,
-                        )
-                    else:
-                        st.info("No eligible matched success/failure cases were found.")
-                    if selection.unavailable:
-                        st.caption(
-                            f"Unavailable matched cases: {len(selection.unavailable)}"
-                        )
-                else:
-                    st.info("No model seed slots are available for matched examples.")
-            except (OSError, ValueError, json.JSONDecodeError) as error:
-                st.warning(f"Matched scenario configuration unavailable: {error}")
-
-        if artifacts.replay_bindings:
-            _render_recorded_replay(st, artifacts.replay_bindings, filtered, source_key)
-
-        elif artifacts.traces:
-            st.subheader("Recorded coordinate history")
-            st.caption("These traces have no verified terrain binding; a map player is unavailable.")
-            trace_options = sorted(artifacts.traces)
-            if "episode_id" in filtered:
-                selected_episode_ids = set(filtered["episode_id"].astype(str))
-                trace_options = [
-                    trace_id
-                    for trace_id in trace_options
-                    if trace_id in selected_episode_ids
-                ]
-            elif "record_id" in filtered:
-                selected_record_ids = set(filtered["record_id"].astype(str))
-                trace_options = [
-                    trace_id
-                    for trace_id in trace_options
-                    if getattr(artifacts.traces[trace_id], "record_id", None)
-                    in selected_record_ids
-                ]
-            if trace_options:
-                selected_trace_id = st.selectbox(
-                    "Trajectory",
-                    trace_options,
-                    key=_selection_key(
-                        "trajectory",
-                        source_key,
-                        [
-                            selected_scope,
-                            selected_checkpoint,
-                            *selected_rewards,
-                            *selected_studies,
-                            *selected_configurations,
-                            *selected_roles,
-                            *selected_modes,
-                            *selected_distribution,
-                            *selected_model_seeds,
-                            *selected_seed_slots,
-                            *trace_options,
-                        ],
-                    ),
-                )
-                frames = trajectory_frame_data(artifacts.traces[selected_trace_id])
-                trace = artifacts.traces[selected_trace_id]
-                st.caption(
-                    f"Scenario {trace.scenario_id} | map {frames.iloc[0]['map_width']}x"
-                    f"{frames.iloc[0]['map_height']} | {len(frames)} recorded frames"
-                )
-                chart_columns = ["agent_x", "agent_y"]
-                if frames["enemy_x"].notna().any() and frames["enemy_y"].notna().any():
-                    chart_columns.extend(["enemy_x", "enemy_y"])
-                st.line_chart(frames.set_index("step")[chart_columns])
-            else:
-                st.info("No verified trajectory matches the selected filters.")
-        elif not artifacts.trace_errors:
-            st.info("No verified trajectory traces are available for these saved results.")
 
 if __name__ == "__main__":
     _render_dashboard()
-
