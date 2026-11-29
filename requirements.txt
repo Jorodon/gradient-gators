@@ -1,7 +1,8 @@
-gymnasium
-stable-baselines3
-torch
-numpy
+gymnasium==1.4.0
+stable-baselines3==2.9.2
+sb3-contrib==2.9.2
+torch==2.15.0
+numpy==2.5.4
 pandas
 matplotlib
 pytest

@@ -1,0 +1,164 @@
+{
+  "schema_version": 1,
+  "study_id": "recurrent_ppo_frozen_protocol_v1",
+  "protocol_id": "recurrent-complete-900-2m-v1",
+  "source": {
+    "release_tag": "recurrent-ppo-frozen-protocol-v1",
+    "source_archive_sha256": "3eec0e30dd9286e781a58d35a3555d5ad84257bcc319be0c2bed4ec4ae1c8501",
+    "producer_source_seal_sha256": "38248c4e72ed6e6077ae84440cb7ba9403d2e258afdf8f3111502e772910f83b"
+  },
+  "runtime": {
+    "python_version": "3.14.7",
+    "versions": {
+      "stable-baselines3": "2.9.2",
+      "sb3-contrib": "2.9.2",
+      "gymnasium": "1.4.0",
+      "torch": "2.15.0",
+      "numpy": "2.5.4"
+    },
+    "device": "cpu",
+    "torch_threads": 1
+  },
+  "algorithm": "CompleteEpisodeRecurrentPPO",
+  "policy_name": "MultiInputLstmPolicy",
+  "total_timesteps": 2000000,
+  "checkpoint_steps": [
+    0,
+    100000,
+    250000,
+    500000,
+    1000000,
+    1500000,
+    2000000
+  ],
+  "training_reward_scale": 0.01,
+  "n_envs": 1,
+  "ppo": {
+    "learning_rate": 0.0003,
+    "n_steps": 1000,
+    "batch_size": 125,
+    "n_epochs": 10,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "ent_coef": 0.01,
+    "vf_coef": 0.5,
+    "max_grad_norm": 0.5,
+    "normalize_advantage": true
+  },
+  "policy": {
+    "net_arch": {
+      "pi": [
+        64,
+        64
+      ],
+      "vf": [
+        64,
+        64
+      ]
+    },
+    "normalize_images": false,
+    "lstm_hidden_size": 64,
+    "n_lstm_layers": 1,
+    "shared_lstm": false,
+    "enable_critic_lstm": true,
+    "share_features_extractor": true
+  },
+  "extractor": "src.training.geometry_features.GeometryExtractorV1",
+  "collector": {
+    "threshold": 1000,
+    "maximum_episode_steps": 400,
+    "capacity": 1399,
+    "hard_cap": "exact_consumed_steps",
+    "final_tail": "exclude_unfinished_episode_prefix",
+    "minibatches": "balanced_2_to_125_real_tokens_preserving_recurrent_sequences",
+    "checkpoint_timing": "first_completed_update_at_or_after_threshold; final_exact_cap"
+  },
+  "reward_variants": [
+    "sparse",
+    "efficiency",
+    "safety",
+    "balanced",
+    "progress"
+  ],
+  "reward_manifest": {
+    "path": "configs/reward_calibration/frozen_reward_manifest.json",
+    "sha256": "b852fcf797bc22a411e1602a8be3e0d2407926c31e2ff0f03d53154567032185",
+    "hash_domain": "sha256_utf8_lf"
+  },
+  "seeds": [
+    {
+      "slot": 0,
+      "model_seed": 189707373,
+      "environment_seed": 189707373,
+      "schedule_seed": 2278348526,
+      "evaluation_seed": 189707373,
+      "schedule_file": "schedules/primary_s0_sparse.json",
+      "schedule_sha256": "edf1d054242ef57d3878b6228ad4e511952dd1d19472ddeefa0716c755ba3a4f"
+    },
+    {
+      "slot": 1,
+      "model_seed": 845630960,
+      "environment_seed": 845630960,
+      "schedule_seed": 1856504176,
+      "evaluation_seed": 845630960,
+      "schedule_file": "schedules/primary_s1_sparse.json",
+      "schedule_sha256": "1e280b3abd4e0206e400fcfc30c7bb425aff226feb2b819efa61889d13601eed"
+    },
+    {
+      "slot": 2,
+      "model_seed": 1696036709,
+      "environment_seed": 1696036709,
+      "schedule_seed": 3243980386,
+      "evaluation_seed": 1696036709,
+      "schedule_file": "schedules/primary_s2_sparse.json",
+      "schedule_sha256": "4e15a74f49c9be436ebaae737017b767d0568dedf83106d9b00e3b81aac61c2b"
+    },
+    {
+      "slot": 3,
+      "model_seed": 3447176590,
+      "environment_seed": 3447176590,
+      "schedule_seed": 718171,
+      "evaluation_seed": 3447176590,
+      "schedule_file": "schedules/primary_s3_sparse.json",
+      "schedule_sha256": "5034c31cd8f42906403a7bdc74fb21e41479faa734e8425443277fc7fbb2c457"
+    },
+    {
+      "slot": 4,
+      "model_seed": 1584805801,
+      "environment_seed": 1584805801,
+      "schedule_seed": 120252413,
+      "evaluation_seed": 1584805801,
+      "schedule_file": "schedules/primary_s4_sparse.json",
+      "schedule_sha256": "f99c5eb9da06ee1072118022642b2ea84f4e18186d77766520ee31fe918ef621"
+    }
+  ],
+  "schedule_rule": "sorted_scenario_ids_one_seeded_numpy_default_rng_permutation_cycled",
+  "evaluation": {
+    "deterministic": true,
+    "lstm_reset_each_episode": true,
+    "seed_rule": "model_seed_constant_per_case"
+  },
+  "datasets": {
+    "train": {
+      "directory": "data/train900",
+      "split": "TRAIN",
+      "count": 900,
+      "collection_id": "screen500k_train900_v1",
+      "manifest_checksum": "17da12a2dda7085c8f9de0f8f30d1666c4c2372481b64c7c2937f0ba2cc22ff1",
+      "manifest_sha256": "413465b9bfbff4adb0d2387a86c0a0eb2c14057d6a02ccb5f88753793b45ec3e",
+      "code_version": "screen-composition:d392402a5326cbf173345c46490b54c322c3b60e46ed3f702dfe631258c97cfc",
+      "composition_checksum": "d392402a5326cbf173345c46490b54c322c3b60e46ed3f702dfe631258c97cfc",
+      "composition_sha256": "94cf22a044ac13e96b93d8ef1ee456ee2d4307b017b528f54a18ba0fe117b618"
+    },
+    "learning": {
+      "directory": "data/learning100",
+      "split": "CHECKPOINT_VALIDATION",
+      "count": 100,
+      "collection_id": "research_learning_validation_m4_v1",
+      "manifest_checksum": "36725aca341479e59226cc2da6543e2a34c6b3d7440b2d819f43e66767b39e3a",
+      "manifest_sha256": "5a7fdc70f101c631b1b5b47b5ee674b316a9f519691824b83d39d7210c8eb12a",
+      "code_version": "m4-export:84b3cd35767adcb0f9a818d50d4758e951d69f3da36885a9f87007b35a57673d"
+    }
+  }
+}
