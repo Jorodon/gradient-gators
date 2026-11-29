@@ -73,12 +73,17 @@ Run the Streamlit research dashboard from the project root:
 python -m streamlit run dashboard.py
 ```
 
-The dashboard starts in mock-data mode. Select `SAVED RESULTS`, expand
-**Download a published study**, select a study and click **Download results**.
+The dashboard opens saved results. In **Data**, expand **Download a published study**,
+select a study and click **Download results**.
 Check **Include replay worlds** for recorded map playback. Downloads are verified
 and loaded from `docs/research/dashboard/downloaded_releases/` by default.
 You can also choose an existing common release folder, or set
 `GATOR_DASHBOARD_DATA_DIR` before launching Streamlit. Keep downloaded releases out of Git.
+
+Use **Results**, **Learning**, **Robustness**, **Replays**, **Findings**, and **Data**
+to explore one selected study. Filters live with each view; **MOCK DATA** provides
+labelled synthetic examples. Raw return is shown for one reward at a time because
+reward formulas use different scales.
 
 See the [dashboard integration guide](docs/research/dashboard/integration.md)
 for loading, result scopes and exports, and the
