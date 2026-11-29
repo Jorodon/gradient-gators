@@ -43,6 +43,7 @@ class Recorder:
         self.messages = {kind: [] for kind in self.TEXT_KINDS}
         self.frames = []
         self.charts = []
+        self.chart_specs = []
         self.choice = choice
         self.offered = []
 
@@ -68,6 +69,10 @@ class Recorder:
 
     def bar_chart(self, frame, *args, **kwargs):
         self.charts.append(frame)
+
+    def vega_lite_chart(self, frame, spec, **kwargs):
+        self.charts.append(frame.set_index("reward_type"))
+        self.chart_specs.append(spec)
 
     def text(self, kind):
         return " ".join(self.messages[kind])
@@ -238,8 +243,13 @@ def test_repeated_episodes_do_not_count_as_additional_training_seeds():
         outcome("sparse", 7, expected=200, completed=200),
     ]
 
-    row = render(results(repeated)).row_for("Seeds", "sparse")
+    recorder = render(results(repeated))
+    row = recorder.row_for("Seeds", "sparse")
     assert row["Seeds"] == 1
+    assert row["Success rate"] == "Unavailable"
+    success, safety = render_panels(results(repeated))
+    assert success.charts == safety.charts == []
+    assert "multiple policy records for the same training seed" in success.text("caption")
 
 
 def test_conditions_are_never_pooled_into_one_success_figure():
@@ -376,13 +386,14 @@ def test_headline_chart_omits_rewards_whose_cohort_is_incomplete():
     mixed = [outcome("sparse", seed) for seed in range(5)]
     mixed += [outcome("safety", seed, completed=100) for seed in range(5)]
 
-    success, _ = render_panels(results(mixed))
+    success, safety = render_panels(results(mixed))
     charted = success.charts[0] if success.charts else None
 
     assert charted is not None
     assert "sparse" in charted.index
     assert "safety" not in charted.index
-    assert "Withheld as incomplete: safety" in success.text("caption")
+    assert "safety: evaluation coverage is incomplete" in success.text("caption")
+    assert list(safety.charts[0].index) == ["sparse"]
 
 
 def test_headline_chart_is_withheld_when_no_cohort_is_complete():
@@ -392,7 +403,7 @@ def test_headline_chart_is_withheld_when_no_cohort_is_complete():
     ]))
 
     assert success.charts == []
-    assert "No reward has a fully evaluated cohort" in success.text("info")
+    assert "No eligible success-rate comparison" in success.text("info")
 
 
 def test_headline_panels_describe_the_condition_they_show():
@@ -592,6 +603,59 @@ def test_seed_spread_and_declaration_use_independent_policies():
     assert "mixed reward definitions for sparse" in notes
     sparse = next(row for row in _reward_summary(records, "FINAL_ID") if row["reward"] == "sparse")
     assert sparse["sample_sd_percentage_points"] is None
+
+
+def test_different_reward_jobs_and_formulas_allow_comparable_endpoint_charts():
+    '''
+    Compares rewards and independent seeds without treating their job IDs as configuration changes.
+    '''
+    from src.evaluation.dashboard_app import _cohort_mismatches, _reward_summary, _safety_chart_frame
+
+    frame = pd.DataFrame([
+        dict(study_id="study", run_id=f"{reward}-{seed}", configuration_id=f"{reward}-settings",
+             reward_type=reward, reward_definition=f"{reward} formula", model_seed=seed,
+             dataset_role="DEV", distribution="ID", checkpoint_timestep=500000,
+             dataset_id="validation", evaluation_mode="deterministic", data_status="complete",
+             episode_count=100, success_count=50, damage_taken=4.0)
+        for reward in ("sparse", "efficiency") for seed in (11, 22)
+    ])
+    records = _result_records(Artifacts(None), frame)
+
+    assert _cohort_mismatches(records, "DEV") == []
+    assert all(row["unavailable_reason"] is None for row in _reward_summary(records, "DEV"))
+    assert set(_safety_chart_frame(records, "DEV").index) == {"sparse", "efficiency"}
+    success = Recorder()
+    _render_success_panel(success, records, "DEV")
+    assert set(success.charts[0].index) == {"sparse", "efficiency"}
+    assert len(success.chart_specs[0]["layer"][1]["data"]["values"]) == 4
+
+    # An aggregate without a recorded seed remains usable without claiming seed variation
+    unknown = _result_records(Artifacts(results([outcome("sparse", None, role="DEV", expected=None)])))
+    row = _reward_summary(unknown, "DEV")[0]
+    assert row["success_rate"] == 0.6
+    assert row["unavailable_reason"] is None
+    assert row["sample_sd_percentage_points"] is None
+
+
+def test_native_configurations_remain_separate_and_are_not_pooled():
+    '''
+    Retains alternative configurations before checking their cohort compatibility.
+    '''
+    from src.evaluation.dashboard_app import _reward_summary, _safety_chart_frame
+
+    frame = pd.DataFrame([
+        dict(study_id="study", run_id="run", configuration_id=config, reward_type="sparse",
+             model_seed=11, dataset_role="DEV", distribution="ID", checkpoint_timestep=100,
+             success=success, episode_return=10, damage_taken=2, episode_length=5)
+        for config, success in (("first", True), ("second", False))
+    ])
+    records = _result_records(Artifacts(None), frame)
+    assert len(records) == 2
+    assert {row["configuration_id"] for row in records} == {"first", "second"}
+    summary = _reward_summary(records, "DEV")[0]
+    assert summary["success_rate"] is None
+    assert "mixed configurations" in summary["unavailable_reason"]
+    assert _safety_chart_frame(records, "DEV").empty
 
 
 def test_released_seed_spread_matches_published_expected_values(release_results):
