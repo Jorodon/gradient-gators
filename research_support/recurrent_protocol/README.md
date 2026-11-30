@@ -26,6 +26,6 @@ The source archive is an auditable implementation reference. Its scientific modu
 
 The frozen study completed, and its results and saved replay were verified by the producer. Publication checks verify source identities and saved data, not fresh-machine training reproduction. The maintained runner supplies explicit data/output paths, pinned scientific dependencies and construction-only and bounded smoke modes. It runs one policy at a time; it does not replace the archived campaign controller or its final evaluation/export process.
 
-Issue #115 still requires an independently recorded bounded reproduction, including dependency installation and environment behavior. A successful source or construction check alone does not meet that requirement. No full-study retraining is required merely to verify publication integrity.
+The [self-reproduction receipt](../../docs/research/studies/recurrent_ppo_frozen_protocol_v1/self_reproduction.json) records the a completed clean-setup smoke run, including fresh dependency installation, 2,000 training interactions, checkpoint reload and four evaluation episodes. The [completion record](../../docs/research/studies/recurrent_ppo_frozen_protocol_v1/completion.md) distinguishes this check from the published campaign and its final evaluation. No full-study retraining is required merely to verify publication integrity.
 
 For saved-results browsing, use the existing dashboard's results/worlds bundles and one-folder loading workflow; neither this source asset nor model weights are required.
