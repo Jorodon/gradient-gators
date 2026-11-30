@@ -2,802 +2,347 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
-import uuid
 import hashlib
+import math
+import os
 import platform
-import re
+import random
+import subprocess
+import sys
+import time
+import uuid
 
-from time import perf_counter
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
-from stable_baselines3 import PPO
-from stable_baselines3.common.callbacks import BaseCallback
 
-from src.configs.environment_config import MapConfig
-from src.configs.training_config import ExperimentConfig, PPOSettings, RewardConfig
-
-from src.environment.gator_env import GatorEnv
-from src.environment.scenario_collections import load_collection_manifest, load_training_schedule, scheduled_scenario_id
-from src.environment.scenario_serialization import digest, load_scenario, scenario_to_dict
-from src.evaluation.checkpoint_evaluation import (
-    CHECKPOINT_VALIDATION_SIZE,
-    evaluate_saved_checkpoints,
-)
-from src.evaluation.research_logging import ResearchEpisodeLogger
-from src.rewards.registry import DECLARED_VARIANTS, get_reward_calculator
+from src.configs.training_config import RewardConfig
+from src.training.recurrent_env import make_env, read_json, sha256, verify_collection
 
 # Root path for repository
 REPO_ROOT = Path(__file__).resolve().parents[2]
+PROTOCOL_PATH = REPO_ROOT / "configs/recurrent_protocol.json"
 
 # --- HELPER FUNCTIONS --- #
 
-def _load_config(path: str | Path) -> ExperimentConfig:
+
+def _load_protocol() -> dict:
     '''
-    Converts external JSON config into the existing reward config and new typed experimental config.
+    Reads the frozen recurrent settings and paired dataset and seed identities.
     '''
-    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    return read_json(PROTOCOL_PATH)
 
-    # Invalid values fail before PPO starts
-    if not isinstance(raw, dict):
-        raise ValueError("Experiment config must be a JSON object")
-
-    raw["reward"] = RewardConfig(**raw["reward"])
-    raw["ppo"] = PPOSettings(**raw.get("ppo", {}))
-
-    return ExperimentConfig(**raw)
 
 def _code_revision() -> dict:
     '''
-    Records whether the current branch running the PPO runner has uncommited changes to the repository
+    Records the code revision and whether the current working tree has changes.
     '''
     def git(*args):
         return subprocess.check_output(
             ["git", *args], cwd=REPO_ROOT, text=True,
             stderr=subprocess.DEVNULL,
         ).strip()
-    
-    sha = git("rev-parse", "HEAD")
 
-    return {"git_sha": sha, "working_tree_dirty": bool(git("status", "--porcelain"))}
+    return {"git_sha": git("rev-parse", "HEAD"), "working_tree_dirty": bool(git("status", "--porcelain"))}
 
 
-def _verify_snapshots(directory: Path, manifest: dict) -> None:
+def _atomic_write(path: Path, writer) -> None:
     '''
-    Helper function that validates the scenarios in a collection manifest and prevents dataset leakage
+    Saves a file with bounded retries for temporary Windows file access failures.
     '''
-    for entry in manifest["entries"]:
-        record = scenario_to_dict(load_scenario(directory / f'{entry["scenario_id"]}.json'))
+    temporary = path.with_name(path.name + ".tmp")
+    for attempt in range(3):
+        try:
+            with temporary.open("wb") as stream:
+                writer(stream)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+            return
+        except OSError:
+            if attempt == 2:
+                raise
+            time.sleep(0.1 * (attempt + 1))
 
-        if (record["scenario_id"] != entry["scenario_id"]
-                or record["checksum"] != entry["checksum"]
-                or "map_" + digest(record["map"]) != entry["map_id"]):
-            raise ValueError("Frozen snapshot does not match its manifest")
 
-def _write_manifest(run_dir: Path, data: dict) -> None:
+def _write_manifest(path: Path, data: dict) -> None:
     '''
-    Helper function for saving experiment records safely
+    Helper function for saving experiment records safely.
     '''
-    # Creates a temporary file to write metadata to JSON before replacing the previous manifest with it
-    temp = run_dir / "manifest.json.tmp"
-    temp.write_text(json.dumps(data, indent=2, sort_keys=True, allow_nan=False), encoding="utf-8")
-    temp.replace(run_dir / "manifest.json")
+    payload = json.dumps(data, indent=2, sort_keys=True, allow_nan=False).encode("utf-8")
+    _atomic_write(path, lambda stream: stream.write(payload))
 
-def _verify_inputs(config: ExperimentConfig) -> tuple[dict, dict, dict]:
+
+def _verify_inputs(data_root: Path, protocol: dict, seed: dict) -> tuple[dict, dict, list[str]]:
     '''
-    Rejects experiments whose dataset inputs are not aligned with established protocol for research runs
+    Verifies the published TRAIN900, learning100 and paired training schedule.
     '''
-    train_dir = Path(config.train_collection_dir)
-    validation_dir = Path(config.checkpoint_validation_dir)
+    manifests, receipts = {}, {}
+    for name, expected in protocol["datasets"].items():
+        directory = data_root / expected["directory"]
+        if sha256(directory / "manifest.json") != expected["manifest_sha256"]:
+            raise ValueError(f"Incorrect frozen {name} manifest")
+        manifest, receipt = verify_collection(directory, expected["split"], expected["count"])
+        if (manifest["checksum"] != expected["manifest_checksum"]
+                or manifest["collection_id"] != expected["collection_id"]
+                or manifest["code_version"] != expected["code_version"]):
+            raise ValueError(f"Incorrect frozen {name} collection identity")
+        if expected.get("composition_sha256") and receipt["files_sha256"].get("entry_provenance.json") != expected["composition_sha256"]:
+            raise ValueError("Incorrect TRAIN900 composition")
+        manifests[name], receipts[name] = manifest, receipt
 
-    train = load_collection_manifest(train_dir)
-    validation = load_collection_manifest(validation_dir)
-
-    # Ensure training and validation are seperate
-    if train_dir.resolve() == validation_dir.resolve():
-        raise ValueError("TRAIN and checkpoint validation must use different directories")
-
-    # Verifies the declared dataset split
-    if train["split"] != "TRAIN" or validation["split"] != "CHECKPOINT_VALIDATION":
-        raise ValueError("Incorrect TRAIN/checkpoint-validation split labels")
-
-    # Ensures source code version is compatible between train and validation collection
-    if train["code_version"] != validation["code_version"]:
-        raise ValueError("TRAIN and validation must share the same recorded source version")
-
-    # Verifies that the model seed slot actually exists
-    schedule = load_training_schedule(config.train_schedule_path, train)
-    if str(config.model_seed_slot) not in schedule["slot_orders"]:
-        raise ValueError("No schedule for requested model seed slot")
-
-    # Ensures that the map is different since just comparing scenario IDs is not enough to prove difference
+    train, validation = manifests["train"], manifests["learning"]
     for field in ("scenario_id", "map_id"):
-        train_ids = {e[field] for e in train["entries"]}
-        validation_ids = {e[field] for e in validation["entries"]}
+        if {entry[field] for entry in train["entries"]} & {entry[field] for entry in validation["entries"]}:
+            raise ValueError(f"TRAIN/learning-validation overlap: {field}")
+    if receipts["train"]["environment_config"] != receipts["learning"]["environment_config"]:
+        raise ValueError("TRAIN and learning-validation mechanics differ")
 
-        if train_ids & validation_ids:
-            raise ValueError(f"TRAIN/checkpoint-validation overlap: {field}")
-
-    # Verifies the snapshots before returning the loaded metadata
-    _verify_snapshots(train_dir, train)
-    _verify_snapshots(validation_dir, validation)
-
-    return train, validation, schedule
-
-
-def _reset_info_from_scenario(scenario, step_info: dict) -> dict:
-    """Restores exact step zero state from authoritative saved scenario.
-
-    To clarify PPO callbacks receive post step info (rather than the reset info that began
-    the current rollout). The saved scenario is the source of truth for
-    initial state, no intermediate trajectory frames are reconstructed here.
-    """
-    reset_info = {
-        key: value
-        for key, value in step_info.items()
-        if key not in {"events", "episode_end_reason"}
-    }
-    reset_info["agent_position"] = scenario.game_map.start
-    reset_info["agent_hp"] = float(scenario.environment_config.max_hp)
-    if scenario.enemy_spec is not None:
-        reset_info["enemy_position"] = scenario.enemy_spec.initial_position
-        reset_info["enemy_patrol_index"] = scenario.enemy_spec.initial_patrol_index
-    else:
-        reset_info.pop("enemy_position", None)
-        reset_info.pop("enemy_patrol_index", None)
-    return reset_info
-
-# --- Classes --- #
-
-class TrainingAudit(BaseCallback):
-    """
-    Count real TRAIN interactions and verify each scheduled scenario
-    """
-
-    def __init__(
-        self,
-        *,
-        manifest: dict,
-        schedule: dict,
-        slot: int,
-        experiment_id: str,
-        reward_type: str,
-        training_seed: int,
-        environment_seed: int,
-        model_id: str,
-        scenario_loader,
-        trajectory_dir: Path,
-        selected_episode_indices: tuple[int, ...],
-    ):
-        super().__init__()
-        self.expected_hash = {s["scenario_id"]: s["checksum"] for s in manifest["entries"]} # Creates lookup table with every accepted scenario_id
-        self.schedule = schedule
-        self.slot = slot
-        self.scenario_loader = scenario_loader
-        self.episode_logging = ResearchEpisodeLogger(
-            experiment_id=experiment_id,
-            reward_type=reward_type,
-            training_seed=training_seed,
-            environment_seed=environment_seed,
-            model_id=model_id,
-            scenario_loader=scenario_loader,
-            trajectory_dir=trajectory_dir,
-            selected_episode_indices=selected_episode_indices,
-        )
-        self._active_episode_index: int | None = None
-        self.training_steps = 0
-        self.episodes_seen: set[int] = set()
-        self.completed_episodes = 0
-        self.steps_per_scenario: dict[str, int] = {}
-        self.episode_starts_per_scenario: dict[str, int] = {}
-
-    def _on_step(self) -> bool:
-        '''
-        Runs during PPO learning to extract scenario_id and verify the split, seed slot, expected schedule, and snapshot checksum
-        '''
-        if len(self.locals["infos"]) != 1:
-            raise RuntimeError("Expected one training environment")
-        
-        info = self.locals["infos"][0]
-        episode_index = info["episode_index"]
-        scenario_id = info["scenario_id"]
-
-        if (info["split"] != "TRAIN"
-                or info["model_seed_slot"] != self.slot
-                or scenario_id != scheduled_scenario_id(self.schedule, self.slot, episode_index)
-                or info["snapshot_checksum"] != self.expected_hash.get(scenario_id)):
-            raise RuntimeError("TRAIN scenario schedule/hash identity changed")
-
-        if self._active_episode_index is None:
-            scenario = self.scenario_loader(scenario_id)
-            self.episode_logging.start_episode(
-                episode=episode_index,
-                reset_info=_reset_info_from_scenario(scenario, info),
-            )
-            self._active_episode_index = episode_index
-            self.episode_starts_per_scenario[scenario_id] = self.episode_starts_per_scenario.get(scenario_id, 0) + 1
-        elif self._active_episode_index != episode_index:
-            raise RuntimeError("A new TRAIN episode started before the prior episode ended")
-
-        truncated = info.get("episode_end_reason") == "timestep_limit"
-        terminated = bool(self.locals["dones"][0]) and not truncated
-        completed_record = self.episode_logging.record_step(
-            self.locals["actions"][0],
-            self.locals["rewards"][0],
-            terminated,
-            truncated,
-            info,
-        )
-        
-        self.training_steps += 1
-        self.episodes_seen.add(episode_index)
-        self.steps_per_scenario[scenario_id] = self.steps_per_scenario.get(scenario_id, 0) + 1
-
-        if bool(self.locals["dones"][0]):
-            if completed_record is None:
-                raise RuntimeError("Completed TRAIN step did not produce an episode record")
-            self.completed_episodes += 1
-            self._active_episode_index = None
-        
-        return True
-
-    def snapshot(self) -> dict:
-        '''
-        Returns audit stats
-        '''
-        return {
-            "actual_training_interactions": self.training_steps,
-            "completed_episodes": self.completed_episodes,
-            "episodes_started": len(self.episodes_seen),
-            "unique_scenarios_seen": len(self.steps_per_scenario),
-            "training_steps_by_scenario": dict(sorted(self.steps_per_scenario.items())),
-            "episode_starts_by_scenario": dict(sorted(self.episode_starts_per_scenario.items())),
-            "logged_episode_count": len(self.episode_logging.records),
-            "trajectory_files": [path.name for path in self.episode_logging.saved_trajectories],
-        }
-
-    def write_episode_log(self, path: str | Path) -> Path:
-        """Writes completed TRAIN episode summaries to CSV."""
-        return self.episode_logging.write_episode_csv(path)
+    schedule_path = data_root / seed["schedule_file"]
+    if sha256(schedule_path) != seed["schedule_sha256"]:
+        raise ValueError("Incorrect frozen schedule for the selected seed slot")
+    schedule = read_json(schedule_path)
+    order = schedule["orders"][0]
+    if (schedule["seed"] != seed["schedule_seed"]
+            or schedule["collection_checksum"] != train["checksum"]
+            or len(order) != len(train["entries"])
+            or set(order) != {entry["scenario_id"] for entry in train["entries"]}):
+        raise ValueError("Training schedule does not cover the frozen collection")
+    return manifests, receipts, order
 
 
-def _run_validation_episode(
-    model: PPO,
-    config: ExperimentConfig,
-    validation: dict,
-    *,
-    run_id: str,
-    run_dir: Path,
-) -> tuple[int, ResearchEpisodeLogger]:
-    """Runs a deterministic held out episode & persist its artifacts.
+def _reward_config(protocol: dict, reward: str) -> RewardConfig:
+    '''
+    Loads the original reward coefficients without changing their formulas.
+    '''
+    binding = protocol["reward_manifest"]
+    text = (REPO_ROOT / binding["path"]).read_text(encoding="utf-8")
+    if hashlib.sha256(text.encode("utf-8")).hexdigest() != binding["sha256"]:
+        raise ValueError("Frozen reward manifest checksum mismatch")
+    manifest = json.loads(text)
+    coefficients = dict(manifest["variants"][reward])
+    if (manifest["status"] != "frozen" or coefficients.pop("formula_version") != "v1"
+            or manifest["ppo_gamma"] != protocol["ppo"]["gamma"]):
+        raise ValueError("Reward manifest does not match the recurrent protocol")
+    return RewardConfig(variant=reward, **coefficients)
 
-    (Kept intentionally as a small integration point until the full M4 evaluation
-    matrix is finalized)
-    """
-    scenario_id = validation["entries"][0]["scenario_id"]
-    scenario_dir = Path(config.checkpoint_validation_dir)
-    scenario_loader = lambda selected_id: load_scenario(
-        scenario_dir / f"{selected_id}.json"
-    )
-    logger = ResearchEpisodeLogger(
-        experiment_id=f"{run_id}-reload",
-        reward_type=config.reward.variant,
-        training_seed=config.model_seed,
-        environment_seed=config.model_seed,
-        model_id=run_id,
-        scenario_loader=scenario_loader,
-        trajectory_dir=run_dir / "trajectories",
-        selected_episode_indices=config.trajectory_episode_indices,
-    )
-    env = GatorEnv(
-        map_config=MapConfig(map_mode="procedural"),
-        reward_config=config.reward,
-        scenario_collection_dir=scenario_dir,
+
+def build_model(env, seed: int, protocol: dict | None = None):
+    '''
+    Constructs the frozen recurrent model without resetting or stepping an environment.
+    '''
+    import torch
+    from src.training.geometry_features import GeometryExtractorV1
+    from src.training.recurrent_complete_episode import CompleteEpisodeRecurrentPPO
+
+    protocol = protocol or _load_protocol()
+    runtime = protocol["runtime"]
+    actual = {name: version(name) for name in runtime["versions"]}
+    if actual != runtime["versions"]:
+        raise RuntimeError(f"Install requirements.txt; expected {runtime['versions']}, got {actual}")
+    torch.set_num_threads(runtime["torch_threads"])
+    if torch.get_num_interop_threads() != runtime["torch_threads"]:
+        torch.set_num_interop_threads(runtime["torch_threads"])
+
+    return CompleteEpisodeRecurrentPPO(
+        protocol["policy_name"], env, seed=seed, device=runtime["device"], verbose=0,
+        max_episode_steps=protocol["collector"]["maximum_episode_steps"], **protocol["ppo"],
+        policy_kwargs=dict(protocol["policy"], features_extractor_class=GeometryExtractorV1),
     )
 
-    steps = 0
+
+class Checkpoints:
+    '''
+    Saves completed updates at the nominal schedule and records actual interaction counts.
+    '''
+    def __init__(self, output: Path, steps: list[int]):
+        self.output = output
+        self.steps = steps
+        self.records = []
+        (output / "checkpoints").mkdir()
+
+    def save(self, model, nominal_steps: int) -> None:
+        path = self.output / "checkpoints" / f"model_{nominal_steps}.zip"
+        _atomic_write(path, model.save)
+        self.records.append({
+            "nominal_steps": nominal_steps, "actual_steps": int(model.num_timesteps),
+            "optimized_steps": model.total_included, "excluded_steps": model.total_excluded,
+            "optimizer_steps": model.optimizer_steps, "train_calls": model.train_calls,
+            "file": path.relative_to(self.output).as_posix(), "sha256": sha256(path),
+        })
+        _write_manifest(self.output / "checkpoints.json", {"checkpoints": self.records})
+
+    def observe(self, model) -> None:
+        if not model.last_batch["train_performed"]:
+            return
+        saved = {entry["nominal_steps"] for entry in self.records}
+        for step in self.steps[1:-1]:
+            if step <= model.num_timesteps and step not in saved:
+                self.save(model, step)
+
+
+def _verify_reload(model, checkpoint: Path) -> None:
+    '''
+    Verifies saved policy parameters without consuming environment transitions.
+    '''
+    import numpy as np
+    import torch
+    from src.training.recurrent_complete_episode import CompleteEpisodeRecurrentPPO
+
+    rng = random.getstate(), np.random.get_state(), torch.random.get_rng_state()
     try:
-        observation, reset_info = env.reset(
-            seed=config.model_seed,
-            options={"scenario_id": scenario_id},
-        )
-        logger.start_episode(episode=0, reset_info=reset_info)
-        while True:
-            action, _ = model.predict(observation, deterministic=True)
-            observation, reward, terminated, truncated, info = env.step(action)
-            steps += 1
-            completed = logger.record_step(
-                action,
-                reward,
-                terminated,
-                truncated,
-                info,
-            )
-            if terminated or truncated:
-                if completed is None:
-                    raise RuntimeError("Validation episode did not produce a summary")
-                break
-            if steps > int(reset_info["max_episode_steps"]):
-                raise RuntimeError("Validation episode exceeded its environment horizon")
+        loaded = CompleteEpisodeRecurrentPPO.load(checkpoint, device="cpu")
+        original, restored = model.policy.state_dict(), loaded.policy.state_dict()
+        if original.keys() != restored.keys() or not all(torch.equal(value, restored[key]) for key, value in original.items()):
+            raise RuntimeError("Saved model parameter reload mismatch")
     finally:
-        env.close()
-
-    logger.write_episode_csv(run_dir / "evaluation_episodes.csv")
-    return steps, logger
-
-
-# --- Research protocol and batch orchestration --- #
-
-PRIMARY_DATASET = {
-    "release": "m3-frozen-data-v2",
-    "train_checksum": "11632493f54b3659008af1d0040d6678db306b9f11132c4469e014fbe364772f",
-    "validation_checksum": "e9b9451df4c358714c713aab4742ef27a58631beaddb17c3d0360154134c40c5",
-    "schedule_checksum": "2f3c38345c2e443131d4990f7e184bcda9ef7e4475dc30b6605e4973d6365243",
-}
-
-PRIMARY_MODEL_SEEDS = {
-    "0": 2278348526, "1": 1856504176, "2": 3243980386,
-    "3": 718171, "4": 120252413,
-}
+        random.setstate(rng[0])
+        np.random.set_state(rng[1])
+        torch.random.set_rng_state(rng[2])
 
 
-def _software_versions() -> dict:
-    return {
-        "python": platform.python_version(),
-        **{name: version(name) for name in ("stable-baselines3", "gymnasium", "torch", "numpy")},
-    }
+# --- RESEARCH RUNNER --- #
 
 
-def _load_reward_manifest(protocol: dict) -> dict:
-    """Read #107's pinned coefficients; metadata never enters RewardConfig."""
-    reference = protocol["reward_manifest"]
-    raw = (REPO_ROOT / reference["path"]).read_bytes().replace(b"\r\n", b"\n")
+def run(data_root: Path, output: Path, reward: str, seed_slot: int = 0,
+        smoke_steps: int | None = None, check_only: bool = False) -> dict:
+    '''
+    Runs one recurrent policy with frozen inputs, or verifies construction without training.
+    '''
+    import pandas as pd
+    from stable_baselines3.common.logger import configure
+    from stable_baselines3.common.vec_env import DummyVecEnv
+    from src.evaluation.checkpoint_evaluation import evaluate_saved_checkpoints
 
-    if hashlib.sha256(raw).hexdigest() != reference["sha256"]:
-        raise ValueError("Reward manifest checksum differs from the protocol pin")
-    
-    manifest = json.loads(raw)
-    if manifest["status"] != "frozen" or manifest["version"] != "v1":
-        raise ValueError("Unsupported or unfrozen reward manifest")
-    
-    if set(manifest["variants"]) != set(DECLARED_VARIANTS):
-        raise ValueError("Reward manifest must define all five variants")
-    
-    if any(entry["formula_version"] != "v1" for entry in manifest["variants"].values()):
-        raise ValueError("Unsupported reward formula version")
-    
-    return manifest
+    data_root, output = Path(data_root).resolve(), Path(output).resolve()
+    protocol = _load_protocol()
+    if seed_slot not in range(len(protocol["seeds"])) or reward not in protocol["reward_variants"]:
+        raise ValueError("Select a declared reward and model seed slot")
+    if smoke_steps is not None and not 2000 <= smoke_steps <= 10000:
+        raise ValueError("Smoke checks require 2,000 to 10,000 interactions")
+    if output.exists():
+        raise FileExistsError(f"Output must be new: {output}")
+    if output.is_relative_to(data_root):
+        raise ValueError("Output must be outside the downloaded dataset directory")
 
-
-def _protocol_configs(protocol: dict) -> list[ExperimentConfig]:
-    """Expand shared settings into a controlled matrix; reuse typed validators."""
-
-    fields = {"schema_version", "protocol_id", "reward_manifest", "common", "model_seeds", "reward_variants", "dataset", "freeze"}
-
-    if not isinstance(protocol, dict) or set(protocol) != fields:
-        raise ValueError("Invalid protocol fields")
-    
-    if protocol["schema_version"] != 1:
-        raise ValueError("Unsupported protocol schema")
-    
-    for name in ("protocol_id",):
-        if not isinstance(protocol[name], str) or not protocol[name].strip():
-            raise ValueError(f"Missing {name}")
-        
-    manifest = _load_reward_manifest(protocol)
-    rewards, seeds = protocol["reward_variants"], protocol["model_seeds"]
-
-    if not isinstance(rewards, list) or not rewards or len(rewards) != len(set(rewards)) or not set(rewards) <= set(DECLARED_VARIANTS):
-        raise ValueError("Protocol requires known reward variants")
-    
-    if not isinstance(seeds, dict) or not seeds or not set(seeds) <= {str(i) for i in range(5)}:
-        raise ValueError("Protocol requires model seed slots 0..4")
-    
-    common = protocol["common"]
-    if not isinstance(common, dict) or {"reward", "model_seed", "model_seed_slot"} & set(common):
-        raise ValueError("Reward and model seeds belong outside common settings")
-    
-    settings = PPOSettings(**common.get("ppo", {}))
-    if settings.gamma != manifest["ppo_gamma"]:
-        raise ValueError("PPO gamma differs from the frozen reward manifest")
-    
-    configs = [
-        ExperimentConfig(
-            **{**common, "ppo": settings},
-            reward=RewardConfig(variant=variant, **{
-                key: value for key, value in manifest["variants"][variant].items()
-                if key != "formula_version"
-            }),
-            model_seed_slot=int(slot), model_seed=seeds[slot],
-        )
-        for slot in sorted(seeds, key=int)
-        for variant in DECLARED_VARIANTS if variant in rewards
-    ]
-    if configs[0].mode == "final":
-        if protocol["reward_manifest"]["sha256"] != "b852fcf797bc22a411e1602a8be3e0d2407926c31e2ff0f03d53154567032185":
-            raise ValueError("Final campaign requires the reviewed #107 reward manifest")
-        
-        if set(rewards) != set(DECLARED_VARIANTS) or seeds != PRIMARY_MODEL_SEEDS:
-            raise ValueError("Final campaign requires five rewards and the five approved model seeds")
-        
-        if protocol["dataset"] != PRIMARY_DATASET:
-            raise ValueError("Final campaign must pin the approved V2 dataset")
-        
-        freeze = protocol["freeze"]
-        if not isinstance(freeze, dict) or set(freeze) != {
-            "approved_by", "approved_at", "calibration_record", "timeout_bootstrap_record", "training_git_sha", "software_versions",
-        }:
-            raise ValueError("Final campaign requires the #107 freeze record")
-        
-        for name in ("approved_by", "approved_at", "calibration_record", "timeout_bootstrap_record", "training_git_sha"):
-            if not isinstance(freeze[name], str) or not freeze[name].strip():
-                raise ValueError(f"Missing freeze evidence: {name}")
-    return configs
-
-
-def _check_protocol(config, protocol, inputs, revision) -> None:
-    """Check the new campaign boundary without duplicating snapshot validation."""
-    if protocol is None:
-        if config.mode == "final":
-            raise RuntimeError("FINAL runs are disabled without a frozen #107 protocol")
-        return
-    candidates = _protocol_configs(protocol)
-
-    # Only artifact location may change when a run is nested inside a batch.
-    def settings(value):
-        result = asdict(value)
-        result.pop("output_root")
-        return result
-    if settings(config) not in [settings(candidate) for candidate in candidates]:
-        raise ValueError("Run settings differ from the shared protocol")
-    train, validation, schedule = inputs
-    expected = protocol["dataset"]
-    if expected is not None:
-        actual = {
-            "release": expected["release"],
-            "train_checksum": train["checksum"],
-            "validation_checksum": validation["checksum"],
-            "schedule_checksum": schedule["checksum"],
-        }
-        if actual != expected:
-            raise ValueError("Loaded datasets differ from the protocol pins")
-    if config.mode == "final":
-        freeze = protocol["freeze"]
-        if revision["working_tree_dirty"] or revision["git_sha"] != freeze["training_git_sha"]:
-            raise ValueError("Final training requires the clean frozen training revision")
-        if _software_versions() != freeze["software_versions"]:
-            raise ValueError("Software versions differ from the #107 freeze")
-        if schedule["slot_seeds"] != PRIMARY_MODEL_SEEDS:
-            raise ValueError("Training schedule seeds differ from the approved slots")
-
-
-class CheckpointWriter(BaseCallback):
-    """Save t=0, then completed PPO updates, without interrupting learn()."""
-
-    def __init__(self, config, run_dir, record, audit):
-        super().__init__()
-        self.config, self.run_dir = config, run_dir
-        self.record, self.audit = record, audit
-        self.last_saved = -1
-        self.last_time = perf_counter()
-
-    def _save(self):
-        steps = int(self.model.num_timesteps)
-        if steps == self.last_saved:
-            return
-        if steps != self.audit.training_steps:
-            raise RuntimeError("PPO and audited interaction counts disagree")
-        if steps and steps != self.config.total_timesteps and steps % self.config.checkpoint_interval:
-            return
-        relative = f"models/checkpoint_{steps:09d}.zip"
-        destination = self.run_dir / relative
-        temporary = destination.with_name(destination.stem + ".tmp.zip")
-        self.model.save(str(temporary))
-        temporary.replace(destination)
-        elapsed = perf_counter() - self.last_time
-        if self.last_saved >= 0:
-            self.record["benchmark_segments"].append({
-                "from_training_steps": self.last_saved,
-                "to_training_steps": steps,
-                "wall_seconds": elapsed,
-                "training_interactions_per_second": (steps - self.last_saved) / elapsed,
-            })
-        role = "untrained_baseline" if steps == 0 else (
-            "final_budget" if steps == self.config.total_timesteps else "learning_curve"
-        )
-        self.record["checkpoints"].append({
-            "training_steps": steps, "file": relative, "role": role,
-            "ppo_updates": int(self.model._n_updates),
-            "sha256": hashlib.sha256(destination.read_bytes()).hexdigest(),
-        })
-        self.record.update(self.audit.snapshot())
-        self.audit.write_episode_log(self.run_dir / "episodes.csv")
-        _write_manifest(self.run_dir, self.record)
-        self.last_saved, self.last_time = steps, perf_counter()
-
-    def _on_training_start(self):
-        self._save()
-
-    def _on_rollout_start(self):
-        # SB3 calls this after the preceding rollout's train() has finished.
-        self._save()
-
-    def _on_step(self) -> bool:
-        return True
-
-    def _on_training_end(self):
-        if self.model.num_timesteps != self.config.total_timesteps:
-            raise RuntimeError("Training stopped before the exact requested budget")
-        self._save()
-
-
-def run(
-    config: ExperimentConfig,
-    *,
-    protocol: dict | None = None,
-    run_id: str | None = None,
-    restart_of: str | None = None,
-    _verified_inputs: tuple[dict, dict, dict] | None = None,
-) -> Path:
-    """Train one fresh attempt; checkpoint loading is for inference, not resume."""
-
-    if config.mode == "final" and protocol is None:
-        raise RuntimeError("FINAL runs are disabled without a frozen #107 protocol")
-    
-    inputs = _verify_inputs(config) if _verified_inputs is None else _verified_inputs
-    train, validation, schedule = inputs
-    if config.mode == "final" and len(validation["entries"]) != CHECKPOINT_VALIDATION_SIZE:
-        raise ValueError(
-            f"FINAL evaluation requires exactly {CHECKPOINT_VALIDATION_SIZE} validation scenarios"
-        )
-    revision = _code_revision()
-    _check_protocol(config, protocol, inputs, revision)
-    get_reward_calculator(config.reward.variant)
-
-    if run_id is None:
-        run_id = f"{config.mode}_{config.reward.variant}_slot{config.model_seed_slot}_{uuid.uuid4().hex}"
-
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", run_id):
-        raise ValueError("run_id must be a safe directory name")
-    
-    run_dir = Path(config.output_root) / run_id
-    run_dir.mkdir(parents=True, exist_ok=False)
-    reward_manifest = _load_reward_manifest(protocol) if protocol else None
-
-    record = {
-        "schema_version": 2, "run_id": run_id, "status": "started",
-        "mode": config.mode, "research_protocol_frozen": config.mode == "final",
-        "protocol": protocol, "protocol_checksum": digest(protocol) if protocol else None,
-        "reward_version": reward_manifest["version"] if reward_manifest else "pilot-unfrozen",
-        "reward_manifest": reward_manifest,
-        "reward_manifest_sha256": protocol["reward_manifest"]["sha256"] if protocol else None,
-        "restart_of": restart_of, "restart_policy": "fresh_model_from_step_zero",
-        "exact_interrupted_resume_supported": False,
-        "effective_config": asdict(config), "code": revision,
-        "software_versions": _software_versions(),
-        "train_collection_id": train["collection_id"],
-        "train_collection_checksum": train["checksum"],
-        "checkpoint_validation_collection_id": validation["collection_id"],
-        "checkpoint_validation_checksum": validation["checksum"],
-        "dataset_source_git_sha": train["code_version"],
-        "training_schedule_checksum": schedule["checksum"],
-        "training_schedule_seed": schedule["slot_seeds"][str(config.model_seed_slot)],
-        "model_seed": config.model_seed,
-        "actual_training_interactions": 0,
-        "actual_checkpoint_evaluation_interactions": 0,
-        "checkpoints": [], "benchmark_segments": [],
-        "primary_checkpoint": None,
-        "checkpoint_evaluation_status": "pending_issue_109",
-    }
-
-    _write_manifest(run_dir, record)
-    env, audit, model = None, None, None
+    seed = protocol["seeds"][seed_slot]
+    manifests, receipts, order = _verify_inputs(data_root, protocol, seed)
+    reward_config = _reward_config(protocol, reward)
+    budget = smoke_steps or protocol["total_timesteps"]
+    steps = [0, budget] if smoke_steps else protocol["checkpoint_steps"]
+    output.mkdir(parents=True, exist_ok=False)
+    (output / "batches").mkdir()
+    status = dict(status="initializing", mode="smoke" if smoke_steps else "frozen_method",
+                  consumed=0, optimized=0, excluded=0, evaluation_episodes=0,
+                  check_only=check_only, run_id=f"recurrent_{reward}_s{seed_slot}_{uuid.uuid4().hex[:8]}")
+    env = model = None
 
     try:
-        (run_dir / "models").mkdir()
-        env = GatorEnv(
-            map_config=MapConfig(map_mode="procedural"),
-            reward_config=config.reward,
-            scenario_collection_dir=config.train_collection_dir,
-            scenario_schedule_path=config.train_schedule_path,
-            model_seed_slot=config.model_seed_slot,
+        source_hashes = {path.relative_to(REPO_ROOT).as_posix(): sha256(path)
+                         for path in sorted((REPO_ROOT / "src").rglob("*.py"))}
+        _write_manifest(output / "config.json", dict(
+            protocol=protocol, protocol_sha256=sha256(PROTOCOL_PATH), seed=seed,
+            reward=asdict(reward_config), total_timesteps=budget, checkpoint_steps=steps,
+            data_root=str(data_root), output=str(output), source_sha256=source_hashes,
+            code=_code_revision(), software={name: version(name) for name in protocol["runtime"]["versions"]},
+            python=platform.python_version(), platform=platform.platform(),
+            output_scope="new single-policy run; not the original published campaign",
+        ))
+        _write_manifest(output / "datasets.json", receipts)
+        _write_manifest(output / "schedule.json", dict(seed=seed["schedule_seed"], order=order))
+        training_env = make_env(
+            data_root / protocol["datasets"]["train"]["directory"], reward_config, order,
+            reward_scale=protocol["training_reward_scale"],
         )
-        train_dir = Path(config.train_collection_dir)
-        audit = TrainingAudit(
-            manifest=train, schedule=schedule, slot=config.model_seed_slot,
-            experiment_id=run_id, reward_type=config.reward.variant,
-            training_seed=config.model_seed, environment_seed=config.model_seed,
-            model_id=run_id,
-            scenario_loader=lambda scenario_id: load_scenario(train_dir / f"{scenario_id}.json"),
-            trajectory_dir=run_dir / "trajectories",
-            selected_episode_indices=config.trajectory_episode_indices,
-        )
-        kwargs = asdict(config.ppo)
-        kwargs.pop("n_envs")  # Already constrained to one scheduled environment
-        architecture = list(kwargs.pop("net_arch"))
-        kwargs["policy_kwargs"] = {"net_arch": {"pi": architecture, "vf": architecture}}
-        model = PPO("MultiInputPolicy", env, seed=config.model_seed, verbose=0, **kwargs)
-        # Record defaults resolved by the installed SB3/PyTorch, not just user inputs
-        record["effective_ppo"] = {
-            **kwargs, "policy": type(model.policy).__name__, "seed": config.model_seed,
-            "device": str(model.device), "n_envs": model.n_envs,
-            "clip_range_vf": None if model.clip_range_vf is None else model.clip_range_vf(1.0),
-            "target_kl": model.target_kl, "use_sde": model.use_sde,
-            "sde_sample_freq": model.sde_sample_freq,
-            "activation": type(model.policy.mlp_extractor.policy_net[1]).__name__,
-            "ortho_init": model.policy.ortho_init,
-            "normalize_images": model.policy.normalize_images,
-            "features_extractor": type(model.policy.features_extractor).__name__,
-            "policy_architecture": str(model.policy),
-            "optimizer": type(model.policy.optimizer).__name__,
-            "optimizer_defaults": model.policy.optimizer.defaults,
-        }
-        writer = CheckpointWriter(config, run_dir, record, audit)
-        model.learn(total_timesteps=config.total_timesteps, callback=[audit, writer])
-        if model.num_timesteps != config.total_timesteps or audit.training_steps != config.total_timesteps:
-            raise RuntimeError("PPO collected a different number of steps than planned")
-        final_checkpoint = record["checkpoints"][-1]
-        restored = PPO.load(str(run_dir / final_checkpoint["file"]), device=config.ppo.device)
-        restored.policy.set_training_mode(False)
-        record.update({
-            "status": "completed",
-            "final_model": final_checkpoint["file"],
-            "primary_checkpoint": final_checkpoint["file"] if config.mode == "final" else None,
-            "reload_predict_passed": True,
-        })
-        if len(validation["entries"]) == CHECKPOINT_VALIDATION_SIZE:
-            record.update(
-                evaluate_saved_checkpoints(
-                    run_dir=run_dir,
-                    config=config,
-                    validation_manifest=validation,
-                    run_record=record,
-                )
-            )
-        else:
-            # Small fixtures retain the original reload diagnostic, while real
-            # #109 runs use the complete 100-scenario evaluator above.
-            evaluation_steps, evaluation_logging = _run_validation_episode(
-                restored, config, validation, run_id=run_id, run_dir=run_dir,
-            )
-            record.update({
-                "checkpoint_evaluation_status": "skipped_validation_collection_size",
-                "actual_checkpoint_evaluation_interactions": 0,
-                "reload_diagnostic_interactions": evaluation_steps,
-                "evaluation_role": "single_episode_reload_diagnostic",
-                "evaluation_episode_log_file": "evaluation_episodes.csv",
-                "evaluation_trajectory_files": [
-                    p.name for p in evaluation_logging.saved_trajectories
-                ],
-            })
-        _write_manifest(run_dir, record)
+        env = DummyVecEnv([lambda: training_env])
+        model = build_model(env, seed["model_seed"], protocol)
+        model.set_logger(configure(str(output), []))
+        checkpoints = Checkpoints(output, steps)
+        checkpoints.save(model, 0)
+        _verify_reload(model, output / checkpoints.records[0]["file"])
 
-    except BaseException as error:
-        record["status"] = "interrupted" if isinstance(error, (KeyboardInterrupt, SystemExit)) else "failed"
-        record["failure"] = repr(error)
-        if model is not None:
-            record["model_num_timesteps"] = int(model.num_timesteps)
-        if audit is not None:
-            record.update(audit.snapshot())
-            try:
-                audit.write_episode_log(run_dir / "episodes.csv")
-            except Exception as log_error:
-                record["episode_log_failure"] = repr(log_error)
-        if model is not None:
-            record["audited_training_interactions"] = audit.training_steps if audit is not None else 0
-            record["actual_training_interactions"] = int(model.num_timesteps)
-            record["exposure_accounting_complete"] = (
-                record["audited_training_interactions"] == record["actual_training_interactions"]
+        if check_only:
+            status.update(status="checked", parameter_reload_matched=True,
+                          reset_calls=0, step_calls=0, learn_calls=0)
+        else:
+            def updated(current):
+                batch = dict(current.last_batch)
+                batch["training_metrics"] = {key: float(value) for key, value in current.logger.name_to_value.items()
+                                             if key.startswith("train/")}
+                explained_variance = batch["training_metrics"].get("train/explained_variance")
+                if explained_variance is not None and not math.isfinite(explained_variance):
+                    batch["training_metrics"]["train/explained_variance"] = None
+                _write_manifest(output / "batches" / f'{batch["collection_batch"]:06d}.json', batch)
+                checkpoints.observe(current)
+                status.update(status="training", consumed=int(current.num_timesteps),
+                              optimized=current.total_included, excluded=current.total_excluded,
+                              optimizer_steps=current.optimizer_steps, train_calls=current.train_calls)
+                _write_manifest(output / "status.json", status)
+                _write_manifest(output / "exposure.json", training_env.scenario_exposure)
+
+            model.update_sink = updated
+            _write_manifest(output / "status.json", dict(status, status="training"))
+            model.learn(total_timesteps=budget)
+            if model.num_timesteps != budget or model.total_included + model.total_excluded != budget:
+                raise RuntimeError("Final interaction accounting mismatch")
+            if not model.train_calls:
+                raise RuntimeError("No recurrent optimizer update completed")
+
+            # The exact endpoint includes any consumed final prefix excluded from optimization.
+            checkpoints.save(model, budget)
+            _verify_reload(model, output / checkpoints.records[-1]["file"])
+            status.update(status="evaluating", parameter_reload_matched=True)
+            _write_manifest(output / "status.json", status)
+            evaluation = evaluate_saved_checkpoints(
+                run_dir=output, reward_config=reward_config, model_seed=seed["evaluation_seed"],
+                model_seed_slot=seed_slot, validation_dir=data_root / protocol["datasets"]["learning"]["directory"],
+                validation_manifest=manifests["learning"], checkpoints=checkpoints.records,
+                smoke=smoke_steps is not None,
             )
-        _write_manifest(run_dir, record)
+            for name, rows in (("checkpoint_evaluation_episodes", evaluation["episodes"]),
+                               ("checkpoint_learning_metrics", evaluation["checkpoints"])):
+                payload = pd.DataFrame(rows).to_csv(index=False).encode("utf-8")
+                _atomic_write(output / f"{name}.csv", lambda stream, data=payload: stream.write(data))
+            _write_manifest(output / "checkpoint_learning_metrics.json", evaluation["learning_metrics"])
+            status.update(status="complete", evaluation_episodes=len(evaluation["episodes"]),
+                          evaluation_interactions=sum(row["episode_length"] for row in evaluation["episodes"]))
+
+        _write_manifest(output / "status.json", status)
+        return status
+    except BaseException as error:
+        status.update(status="interrupted" if isinstance(error, KeyboardInterrupt) else "failed",
+                      error=f"{type(error).__name__}: {error}")
+        if env is not None:
+            status["consumed"] = env.envs[0].consumed
+        if model is not None:
+            status.update(optimized=model.total_included, excluded=model.total_excluded,
+                          optimizer_steps=model.optimizer_steps,
+                          unaccounted=status["consumed"] - model.total_included - model.total_excluded)
+        try:
+            _write_manifest(output / "status.json", status)
+        except OSError as write_error:
+            print(f"Could not persist failure receipt: {write_error}", file=sys.stderr)
         raise
     finally:
         if env is not None:
             env.close()
-    return run_dir
 
 
-def run_batch(protocol_path: str | Path, *, restart_batch: str | Path | None = None) -> Path:
-    """Run a shared matrix sequentially; retries preserve successful cells and link new attempts."""
-    protocol = json.loads(Path(protocol_path).read_text(encoding="utf-8"))
-    configs = _protocol_configs(protocol)
-    previous = {}
-
-    if restart_batch is not None:
-        old = json.loads((Path(restart_batch) / "manifest.json").read_text(encoding="utf-8"))
-        if old["protocol_checksum"] != digest(protocol):
-            raise ValueError("Restart must use the identical protocol")
-        if old["status"] in {"started", "running"}:
-            raise ValueError("Mark an abandoned batch interrupted before restarting; it may still be running")
-        previous = {cell["cell_id"]: cell for cell in old["cells"]}
-
-    # One full archive audit per batch, not the same 400 snapshots 25 times.
-    inputs = _verify_inputs(configs[0])
-    for config in configs:
-        if str(config.model_seed_slot) not in inputs[2]["slot_orders"]:
-            raise ValueError("No schedule for requested model seed slot")
-        
-    batch_id = f"batch_{uuid.uuid4().hex}"
-    batch_dir = (Path(configs[0].output_root) / batch_id).resolve()
-    batch_dir.mkdir(parents=True, exist_ok=False)
-    cells = []
-
-    for config in configs:
-        cell_id = f"{config.reward.variant}_slot{config.model_seed_slot}"
-        old_cell = previous.get(cell_id)
-        if old_cell and old_cell["status"] == "completed":
-            old_dir = Path(old_cell["run_dir"])
-            old_run = json.loads((old_dir / "manifest.json").read_text(encoding="utf-8"))
-            checkpoint = old_dir / old_run["final_model"]
-            final = old_run["checkpoints"][-1]
-            if (old_run["status"] != "completed" or old_run["protocol_checksum"] != digest(protocol)
-                    or hashlib.sha256(checkpoint.read_bytes()).hexdigest() != final["sha256"]):
-                raise ValueError("Prior completed run is missing, mismatched or corrupted")
-            cells.append({**old_cell, "reused": True})
-        else:
-            run_id = f"{cell_id}_{uuid.uuid4().hex}"
-            cells.append({
-                "cell_id": cell_id, "run_id": run_id,
-                "run_dir": str(batch_dir / run_id), "status": "pending",
-                "restart_of": old_cell["run_id"] if old_cell and old_cell["status"] != "pending" else None,
-                "reused": False,
-            })
-            
-    record = {
-        "schema_version": 1, "batch_id": batch_id, "status": "started",
-        "protocol": protocol, "protocol_checksum": digest(protocol),
-        "restart_batch": str(Path(restart_batch).resolve()) if restart_batch else None,
-        "cells": cells,
-    }
-
-    _write_manifest(batch_dir, record)
-
-    try:
-        for config, cell in zip(configs, cells, strict=True):
-            if cell["status"] == "completed":
-                continue
-            cell["status"] = "running"
-            _write_manifest(batch_dir, record)
-            try:
-                run(
-                    replace(config, output_root=str(batch_dir)), protocol=protocol,
-                    run_id=cell["run_id"], restart_of=cell["restart_of"],
-                    _verified_inputs=inputs,
-                )
-                cell["status"] = "completed"
-            except Exception as error:
-                cell["status"], cell["failure"] = "failed", repr(error)
-                # Stop on the first error rather than repeating a systematic failure 25 times.
-                record["status"] = "failed"
-                _write_manifest(batch_dir, record)
-                raise
-            _write_manifest(batch_dir, record)
-
-    except (KeyboardInterrupt, SystemExit):
-        cell["status"] = "interrupted"
-        record["status"] = "interrupted"
-        _write_manifest(batch_dir, record)
-        raise
-
-    record["status"] = "completed"
-    _write_manifest(batch_dir, record)
-
-    return batch_dir
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Run frozen-scenario PPO experiments")
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--config", help="Single pilot ExperimentConfig JSON")
-    source.add_argument("--protocol", help="Shared pilot or frozen research protocol JSON")
-    parser.add_argument("--restart-batch", help="Failed/interrupted batch directory; fresh attempts only")
-    args = parser.parse_args()
-
-    if args.restart_batch and not args.protocol:
-        parser.error("--restart-batch requires --protocol")
-
-    print(run_batch(args.protocol, restart_batch=args.restart_batch) if args.protocol else run(_load_config(args.config)))
+def main(argv=None) -> None:
+    '''
+    Starts a recurrent research run using the published data release.
+    '''
+    parser = argparse.ArgumentParser(description="Train one policy with the frozen recurrent PPO method")
+    parser.add_argument("--data-root", required=True, type=Path,
+                        help="Extracted recurrent_ppo_frozen_protocol_v1_data folder")
+    parser.add_argument("--output", required=True, type=Path, help="New output directory outside the dataset")
+    parser.add_argument("--reward", required=True, choices=_load_protocol()["reward_variants"])
+    parser.add_argument("--seed-slot", type=int, choices=range(5), default=0)
+    parser.add_argument("--check-only", action="store_true", help="Construct, save and reload; no training or evaluation")
+    parser.add_argument("--smoke-steps", type=int, help="Separate 2,000–10,000-step installation check")
+    args = parser.parse_args(argv)
+    print(json.dumps(run(args.data_root, args.output, args.reward, args.seed_slot,
+                         args.smoke_steps, args.check_only), sort_keys=True))
 
 
 if __name__ == "__main__":
