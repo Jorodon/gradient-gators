@@ -4,23 +4,23 @@
 
 This repo is for a senior research project focused on studying how different reward structures affect the policies learned by a reinforcement learning (RL) agent.
 
-The project will compare a sparse reward baseline against shaped reward structures designed to emphasize priorities such as efficiency, safety, and balanced performance. The trained policies will then be evaluated under changes to the environment to study how well they generalize.
+The completed frozen study compared a sparse reward baseline against efficiency, safety, balanced and progress rewards. Each reward used the same recurrent PPO method across five matched training seeds, so the comparison kept the training setup consistent while changing the reward. The final policies were evaluated on held-out scenarios with changes to hazards, obstacles and enemy pursuit.
 
 ## Research Question
 
 **How do different reward structures affect the policies learned by a reinforcement learning agent, and which reward structures produce the most robust behavior under changes in hazards, enemy behavior, and map layout?**
 
-The project will also examine:
+The study also examined:
 
 - How sparse and dense reward structures compare in learning efficiency and final performance.
 - Which reward structures best balance task completion, safety, and robustness.
 - How well trained policies generalize when the environment changes.
 
-## Proposed Environment
+## Environment
 
-The project will use a controlled 2.5D simulated environment designed for repeated RL experiments.
+The project uses a controlled 2.5D simulated environment designed for repeated RL experiments.
 
-The environment is planned to include:
+The environment includes:
 
 - A single RL-controlled agent
 - A goal or target area
@@ -29,40 +29,41 @@ The environment is planned to include:
 - An enemy with adjustable behavior
 - Multiple map layouts or environmental configurations
 
-The agent's primary objective will be to reach the goal. Depending on the reward structure being tested, it may also be encouraged to avoid hazards, minimize unsafe interactions, reduce the number of steps taken, and/or adapt to environmental changes.
+The agent's primary objective is to reach the goal. Depending on the reward structure being tested, it may also be encouraged to avoid hazards, minimize unsafe interactions, reduce the number of steps taken, and/or adapt to environmental changes.
 
 ## Reward Structures
 
-The initial planned comparison includes:
+The frozen comparison includes:
 
 - **Sparse baseline** — reward for reaching the goal.
 - **Efficiency focused** — adds a per-step penalty to encourage shorter paths.
 - **Safety focused** — penalizes hazards, damage, and unsafe enemy interactions.
 - **Balanced** — combines efficiency and safety incentives.
-- **Progress focused** — may be explored later using progress toward the goal as an additional reward signal.
+- **Progress focused** — adds potential-based shaping using Manhattan distance to the goal.
 
-These reward structures may be adjusted as development and testing reveal useful behaviors or issues.
+The [frozen reward manifest](configs/reward_calibration/frozen_reward_manifest.json) records the coefficients. Future experiments can investigate changes, but their results should remain separate from the published comparison.
 
 ## Tech Stack
 
 - **Python** — environment, training, evaluation, and analysis
 - **Gymnasium** — custom RL environment API
-- **Stable-Baselines3** — RL training and evaluation
+- **Stable-Baselines3 and SB3-Contrib** — recurrent PPO training and evaluation
 - **PyTorch** — neural-network backend
 - **NumPy** — environment and observation data
 - **pandas** — experiment logging and analysis
 - **Matplotlib** — result visualization
 
-Additional visualization tools may be added later if needed.
+The Streamlit dashboard displays the published results and recorded replays.
 
 
 ## Setup
 
-Create and activate a virtual environment, then install the dependencies:
+Use Python 3.14.7, then create and activate a virtual environment before installing the dependencies:
 
-```bash
+```powershell
 python -m venv .venv
-pip install -r requirements.txt
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 ```
 
 ## Recurrent training
@@ -73,7 +74,11 @@ policy. The shared environment and five reward formulas remain available separat
 
 See [recurrent training](docs/research/recurrent_training.md) for setup, the saved
 checkpoint schedule, a construction-only check and a small reproduction command.
-The published study remains separate from new training outputs.
+The published study remains separate from new training outputs. See the
+[completed benchmark and handoff](docs/research/studies/recurrent_ppo_frozen_protocol_v1/completion.md)
+for execution accounting, self-reproduction and the remaining verification limits.
+The [reviewed findings](docs/research/studies/recurrent_ppo_frozen_protocol_v1/conclusions.json)
+record the results and their limitations.
 
 ## Dashboard
 
