@@ -65,6 +65,16 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
+## Recurrent training
+
+The supported training entry point uses the frozen recurrent PPO method: 900 TRAIN
+scenarios, complete-episode collection, entropy 0.01 and 2,000,000 interactions per
+policy. The shared environment and five reward formulas remain available separately.
+
+See [recurrent training](docs/research/recurrent_training.md) for setup, the saved
+checkpoint schedule, a construction-only check and a small reproduction command.
+The published study remains separate from new training outputs.
+
 ## Dashboard
 
 Run the Streamlit research dashboard from the project root:

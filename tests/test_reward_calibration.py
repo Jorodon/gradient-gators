@@ -2,7 +2,7 @@ import json
 import pytest
 from pathlib import Path
 
-from src.configs.training_config import PPOSettings, RewardConfig
+from src.configs.training_config import RewardConfig
 from src.rewards.reward_calculators import calculate_reward_components
 from src.rewards.transition_context import (
     StepEventsSnapshot,
@@ -21,7 +21,8 @@ CANDIDATES_PATH = (
 #verifies progress shaping and PPO use same discount factor
 def test_pilot_progress_gamma_matches_ppo_gamma():
     candidates = json.loads(CANDIDATES_PATH.read_text(encoding="utf-8"))
-    ppo_gamma = PPOSettings().gamma
+    protocol_path = Path(__file__).resolve().parents[1] / "configs/recurrent_protocol.json"
+    ppo_gamma = json.loads(protocol_path.read_text(encoding="utf-8"))["ppo"]["gamma"]
 
     for candidate in candidates.values():
         assert candidate["progress_gamma"] == ppo_gamma
@@ -271,26 +272,3 @@ def test_safety_components_are_audited_for_pilot_candidates():
         assert components["hazard"] == pytest.approx(hazard)
         assert components["enemy"] == pytest.approx(enemy)
         assert components["damage"] == pytest.approx(damage)
-
-#verifies PPO rollout size is exactly 25,000 step checkpoints
-def test_default_ppo_rollout_divides_checkpoint_exactly():
-    ppo = PPOSettings()
-
-    rollout_size = ppo.n_steps * ppo.n_envs
-
-    assert 25000 % rollout_size == 0
-
-#verifies every PPO candidate is on 25,000 step checkpoints
-def test_ppo_candidates_divide_checkpoint_exactly():
-    ppo_candidates_path = (
-        Path(__file__).resolve().parents[1]
-        / "configs"
-        / "reward_calibration"
-        / "ppo_candidates.json"
-    )
-
-    candidates = json.loads(ppo_candidates_path.read_text(encoding="utf-8"))
-
-    for candidate in candidates.values():
-        rollout_size = candidate["n_steps"]
-        assert 25000 % rollout_size == 0
