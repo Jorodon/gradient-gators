@@ -1,0 +1,414 @@
+{
+  "study_id": "recurrent_ppo_frozen_protocol_v1",
+  "protocol_id": "recurrent-complete-900-2m-v1",
+  "audited_date": "2026-11-30",
+  "status": "completed_campaign_reconciled",
+  "source_seal_sha256": "38248c4e72ed6e6077ae84440cb7ba9403d2e258afdf8f3111502e772910f83b",
+  "published_evidence": {
+    "url": "https://github.com/Jorodon/gradient-gators/releases/download/recurrent-ppo-frozen-protocol-v1/recurrent_ppo_frozen_protocol_v1_evidence.zip",
+    "archive_sha256": "9ffc942cc9c9fb7257562bc190575f85965b1010c8f3331b563643ffa0bcf546",
+    "directory": "recurrent_ppo_frozen_protocol_v1_evidence/results/{job_id}",
+    "records": [
+      "training_started.json",
+      "training_complete.json",
+      "learning_result.json",
+      "final_result.json"
+    ],
+    "timing_and_accounting_match": true
+  },
+  "inventory": {
+    "rewards": 5,
+    "matched_training_seeds": 5,
+    "completed_policies": 25,
+    "consumed_training_interactions": 50000000,
+    "optimized_training_interactions": 49997436,
+    "excluded_final_prefix_interactions": 2564,
+    "checkpoints": 175,
+    "learning_validation_cases": 17500,
+    "train_endpoint_cases": 22500,
+    "final_id_ood_cases": 25000,
+    "unique_evaluation_cases": 65000,
+    "separate_selected_replay_checks": 100
+  },
+  "structural_checks": {
+    "first_matched_slot": "passed_all_five_rewards",
+    "all_slots_initial_policy_and_schedule_matched": true,
+    "checkpoint_hashes_verified": 175,
+    "all_900_train_maps_have_exposure_per_policy": true,
+    "all_exposure_totals_reconcile": true,
+    "learning_inference_preserved_policy_and_optimizer": true,
+    "final_evaluation_inventory_barrier": "25 models and 40000 learning/TRAIN cases; no outcome-based eligibility",
+    "main_job_failures": 0,
+    "repeated_primary_training_interactions": 0,
+    "repeated_primary_evaluation_attempts": 0
+  },
+  "timing": {
+    "training_interval_seconds": {
+      "minimum": 15203.059289693832,
+      "maximum": 16431.12805080414,
+      "sum": 394927.65161800385
+    },
+    "training_interactions_per_second": {
+      "minimum": 121.72018828020272,
+      "maximum": 131.5524699266155
+    },
+    "learning_train_evaluation_and_cleanup_seconds": {
+      "minimum": 354.30633544921875,
+      "maximum": 492.0401439666748,
+      "sum": 10240.551903247833,
+      "cases_per_policy": 1600
+    },
+    "final_worker_seconds": {
+      "minimum": 194.50174760818481,
+      "maximum": 257.4824786186218,
+      "sum": 5663.206447601318,
+      "cases_per_policy": 1000
+    },
+    "checkpoint_only_evaluation_seconds": null,
+    "controller": {
+      "started_utc": "2026-11-15T14:16:48.4678730Z",
+      "completed_utc": "2026-11-18T01:46:07.7164170Z",
+      "wall_seconds": 214159.248544,
+      "source": "state/campaign.json",
+      "source_sha256": "f0f57dd3f7fc03bd4fc77d6365bfde24d1d4ead1bbd6a680db3c8d3e1daea9d9",
+      "availability": "retained producer record; not included in the published evidence archive"
+    },
+    "calculation": "training_seconds = training_complete.completed_unix - training_started.started_unix; residual = learning_result.elapsed_seconds - training_seconds; throughput = 2000000 / training_seconds; final timing = final_result.elapsed_seconds",
+    "scope": "Training intervals include initialization and checkpoint writes. Evaluation residuals include cleanup. Worker sums overlap under parallel execution and are not elapsed calendar time. Controller time includes queue gaps and replay checks."
+  },
+  "resources": {
+    "cpu": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+    "logical_processors": 20,
+    "observed_visible_memory_bytes": 34256994304,
+    "resource_observation_utc": "2026-11-16T00:39:39.0162239Z",
+    "observed_training_process_lifetime_peak_working_set_bytes": [
+      514371584,
+      522141696
+    ],
+    "resource_snapshot_sha256": "1323165c185a27df23f57b43817176aaf22ee1fb3ccba26709b15c1972b046b3",
+    "campaign_peak_memory_bytes": null,
+    "original_checkpoint_bytes": 303634476,
+    "published_six_archive_bytes": 610284477,
+    "scope": "Memory values describe two observed training processes, not the campaign peak or simultaneous peak. Storage values describe saved artifacts, not maximum working disk use."
+  },
+  "separate_preflight": {
+    "consumed_training_interactions": 17958,
+    "evaluation_episodes": 10,
+    "status": "passed_after_audit_tolerance_correction",
+    "explanation": "An exact floating-point raw-return assertion failed. The audit tolerance was corrected, then four additional TRAIN evaluations and zero additional training steps completed the preflight. These interactions are outside the primary budget."
+  },
+  "historical_timeout_gamma_check": {
+    "status": "passed",
+    "receipt_sha256": "11358a168dce864d1630261ca78e18b247aa2d91734ecf6cf8888e2db9141fad",
+    "collector_sha256": "512f17cc276fc63a80851fd78591b12077f1c0e319a063aada78feb34d7878b5",
+    "scope": "Seven scripted collector transitions, with zero project training/evaluation interactions and zero optimizer updates; retained audit receipt, not a new execution.",
+    "source_seal_match_checked": true
+  },
+  "acceptance_limits": [
+    "Execution records do not establish formal faculty acceptance.",
+    "Engineering completion does not require every policy to reach learning or robustness thresholds.",
+    "The self-reproduction receipt is separate from the original campaign and from independent reproduction."
+  ],
+  "policies": [
+    {
+      "job_id": "primary_s0_sparse",
+      "reward": "sparse",
+      "seed_slot": 0,
+      "model_seed": 189707373,
+      "consumed": 2000000,
+      "optimized": 1999997,
+      "excluded": 3,
+      "training_seconds": 15563.519886016846,
+      "learning_train_evaluation_and_cleanup_seconds": 391.9940736293793,
+      "final_worker_seconds": 229.2962942123413
+    },
+    {
+      "job_id": "primary_s0_efficiency",
+      "reward": "efficiency",
+      "seed_slot": 0,
+      "model_seed": 189707373,
+      "consumed": 2000000,
+      "optimized": 1999744,
+      "excluded": 256,
+      "training_seconds": 15643.58200788498,
+      "learning_train_evaluation_and_cleanup_seconds": 369.7984390258789,
+      "final_worker_seconds": 209.43103122711182
+    },
+    {
+      "job_id": "primary_s0_safety",
+      "reward": "safety",
+      "seed_slot": 0,
+      "model_seed": 189707373,
+      "consumed": 2000000,
+      "optimized": 1999997,
+      "excluded": 3,
+      "training_seconds": 15329.496381044388,
+      "learning_train_evaluation_and_cleanup_seconds": 432.0548279285431,
+      "final_worker_seconds": 228.95693278312683
+    },
+    {
+      "job_id": "primary_s0_balanced",
+      "reward": "balanced",
+      "seed_slot": 0,
+      "model_seed": 189707373,
+      "consumed": 2000000,
+      "optimized": 1999882,
+      "excluded": 118,
+      "training_seconds": 15203.059289693832,
+      "learning_train_evaluation_and_cleanup_seconds": 445.76777362823486,
+      "final_worker_seconds": 239.65451455116272
+    },
+    {
+      "job_id": "primary_s0_progress",
+      "reward": "progress",
+      "seed_slot": 0,
+      "model_seed": 189707373,
+      "consumed": 2000000,
+      "optimized": 1999932,
+      "excluded": 68,
+      "training_seconds": 15772.998682260513,
+      "learning_train_evaluation_and_cleanup_seconds": 363.80588459968567,
+      "final_worker_seconds": 213.49046564102173
+    },
+    {
+      "job_id": "primary_s1_sparse",
+      "reward": "sparse",
+      "seed_slot": 1,
+      "model_seed": 845630960,
+      "consumed": 2000000,
+      "optimized": 1999990,
+      "excluded": 10,
+      "training_seconds": 15889.893939256668,
+      "learning_train_evaluation_and_cleanup_seconds": 374.5640811920166,
+      "final_worker_seconds": 210.1532826423645
+    },
+    {
+      "job_id": "primary_s1_efficiency",
+      "reward": "efficiency",
+      "seed_slot": 1,
+      "model_seed": 845630960,
+      "consumed": 2000000,
+      "optimized": 1999630,
+      "excluded": 370,
+      "training_seconds": 15742.460221767426,
+      "learning_train_evaluation_and_cleanup_seconds": 375.4901099205017,
+      "final_worker_seconds": 235.2388379573822
+    },
+    {
+      "job_id": "primary_s1_safety",
+      "reward": "safety",
+      "seed_slot": 1,
+      "model_seed": 845630960,
+      "consumed": 2000000,
+      "optimized": 1999971,
+      "excluded": 29,
+      "training_seconds": 15213.666776180267,
+      "learning_train_evaluation_and_cleanup_seconds": 453.5584785938263,
+      "final_worker_seconds": 255.65604543685913
+    },
+    {
+      "job_id": "primary_s1_balanced",
+      "reward": "balanced",
+      "seed_slot": 1,
+      "model_seed": 845630960,
+      "consumed": 2000000,
+      "optimized": 1999945,
+      "excluded": 55,
+      "training_seconds": 15236.357545614243,
+      "learning_train_evaluation_and_cleanup_seconds": 431.510986328125,
+      "final_worker_seconds": 223.08344149589539
+    },
+    {
+      "job_id": "primary_s1_progress",
+      "reward": "progress",
+      "seed_slot": 1,
+      "model_seed": 845630960,
+      "consumed": 2000000,
+      "optimized": 1999923,
+      "excluded": 77,
+      "training_seconds": 15516.475180625916,
+      "learning_train_evaluation_and_cleanup_seconds": 392.6838381290436,
+      "final_worker_seconds": 222.07787370681763
+    },
+    {
+      "job_id": "primary_s2_sparse",
+      "reward": "sparse",
+      "seed_slot": 2,
+      "model_seed": 1696036709,
+      "consumed": 2000000,
+      "optimized": 1999687,
+      "excluded": 313,
+      "training_seconds": 15860.2170419693,
+      "learning_train_evaluation_and_cleanup_seconds": 395.92866563796997,
+      "final_worker_seconds": 239.66125893592834
+    },
+    {
+      "job_id": "primary_s2_efficiency",
+      "reward": "efficiency",
+      "seed_slot": 2,
+      "model_seed": 1696036709,
+      "consumed": 2000000,
+      "optimized": 1999960,
+      "excluded": 40,
+      "training_seconds": 15774.411856889725,
+      "learning_train_evaluation_and_cleanup_seconds": 386.31745433807373,
+      "final_worker_seconds": 228.47691917419434
+    },
+    {
+      "job_id": "primary_s2_safety",
+      "reward": "safety",
+      "seed_slot": 2,
+      "model_seed": 1696036709,
+      "consumed": 2000000,
+      "optimized": 1999916,
+      "excluded": 84,
+      "training_seconds": 15914.907232761383,
+      "learning_train_evaluation_and_cleanup_seconds": 492.0401439666748,
+      "final_worker_seconds": 257.4824786186218
+    },
+    {
+      "job_id": "primary_s2_balanced",
+      "reward": "balanced",
+      "seed_slot": 2,
+      "model_seed": 1696036709,
+      "consumed": 2000000,
+      "optimized": 1999840,
+      "excluded": 160,
+      "training_seconds": 16194.18747472763,
+      "learning_train_evaluation_and_cleanup_seconds": 454.19266057014465,
+      "final_worker_seconds": 248.12752866744995
+    },
+    {
+      "job_id": "primary_s2_progress",
+      "reward": "progress",
+      "seed_slot": 2,
+      "model_seed": 1696036709,
+      "consumed": 2000000,
+      "optimized": 1999971,
+      "excluded": 29,
+      "training_seconds": 16148.634371995926,
+      "learning_train_evaluation_and_cleanup_seconds": 380.85166335105896,
+      "final_worker_seconds": 214.5215814113617
+    },
+    {
+      "job_id": "primary_s3_sparse",
+      "reward": "sparse",
+      "seed_slot": 3,
+      "model_seed": 3447176590,
+      "consumed": 2000000,
+      "optimized": 1999839,
+      "excluded": 161,
+      "training_seconds": 16066.339887857437,
+      "learning_train_evaluation_and_cleanup_seconds": 382.6936345100403,
+      "final_worker_seconds": 204.549907207489
+    },
+    {
+      "job_id": "primary_s3_efficiency",
+      "reward": "efficiency",
+      "seed_slot": 3,
+      "model_seed": 3447176590,
+      "consumed": 2000000,
+      "optimized": 1999753,
+      "excluded": 247,
+      "training_seconds": 15787.978734254837,
+      "learning_train_evaluation_and_cleanup_seconds": 362.65633845329285,
+      "final_worker_seconds": 215.33677864074707
+    },
+    {
+      "job_id": "primary_s3_safety",
+      "reward": "safety",
+      "seed_slot": 3,
+      "model_seed": 3447176590,
+      "consumed": 2000000,
+      "optimized": 1999780,
+      "excluded": 220,
+      "training_seconds": 15445.671661615372,
+      "learning_train_evaluation_and_cleanup_seconds": 418.08805751800537,
+      "final_worker_seconds": 232.21507048606873
+    },
+    {
+      "job_id": "primary_s3_balanced",
+      "reward": "balanced",
+      "seed_slot": 3,
+      "model_seed": 3447176590,
+      "consumed": 2000000,
+      "optimized": 1999996,
+      "excluded": 4,
+      "training_seconds": 15604.872328519821,
+      "learning_train_evaluation_and_cleanup_seconds": 447.16499185562134,
+      "final_worker_seconds": 253.06991410255432
+    },
+    {
+      "job_id": "primary_s3_progress",
+      "reward": "progress",
+      "seed_slot": 3,
+      "model_seed": 3447176590,
+      "consumed": 2000000,
+      "optimized": 1999999,
+      "excluded": 1,
+      "training_seconds": 15920.991487503052,
+      "learning_train_evaluation_and_cleanup_seconds": 406.4087805747986,
+      "final_worker_seconds": 224.54544115066528
+    },
+    {
+      "job_id": "primary_s4_sparse",
+      "reward": "sparse",
+      "seed_slot": 4,
+      "model_seed": 1584805801,
+      "consumed": 2000000,
+      "optimized": 1999967,
+      "excluded": 33,
+      "training_seconds": 15943.737376213074,
+      "learning_train_evaluation_and_cleanup_seconds": 354.30633544921875,
+      "final_worker_seconds": 208.5330216884613
+    },
+    {
+      "job_id": "primary_s4_efficiency",
+      "reward": "efficiency",
+      "seed_slot": 4,
+      "model_seed": 1584805801,
+      "consumed": 2000000,
+      "optimized": 1999995,
+      "excluded": 5,
+      "training_seconds": 16081.451305389404,
+      "learning_train_evaluation_and_cleanup_seconds": 358.5300853252411,
+      "final_worker_seconds": 196.58784818649292
+    },
+    {
+      "job_id": "primary_s4_safety",
+      "reward": "safety",
+      "seed_slot": 4,
+      "model_seed": 1584805801,
+      "consumed": 2000000,
+      "optimized": 1999952,
+      "excluded": 48,
+      "training_seconds": 16268.091208696365,
+      "learning_train_evaluation_and_cleanup_seconds": 489.2040100097656,
+      "final_worker_seconds": 238.67823934555054
+    },
+    {
+      "job_id": "primary_s4_balanced",
+      "reward": "balanced",
+      "seed_slot": 4,
+      "model_seed": 1584805801,
+      "consumed": 2000000,
+      "optimized": 1999832,
+      "excluded": 168,
+      "training_seconds": 16431.12805080414,
+      "learning_train_evaluation_and_cleanup_seconds": 471.4645884037018,
+      "final_worker_seconds": 239.87999272346497
+    },
+    {
+      "job_id": "primary_s4_progress",
+      "reward": "progress",
+      "seed_slot": 4,
+      "model_seed": 1584805801,
+      "consumed": 2000000,
+      "optimized": 1999938,
+      "excluded": 62,
+      "training_seconds": 16373.521688461304,
+      "learning_train_evaluation_and_cleanup_seconds": 409.4760003089905,
+      "final_worker_seconds": 194.50174760818481
+    }
+  ]
+}

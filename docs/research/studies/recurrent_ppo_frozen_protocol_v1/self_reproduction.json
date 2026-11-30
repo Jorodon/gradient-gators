@@ -1,0 +1,111 @@
+{
+  "status": "passed",
+  "reproduction_type": "author_performed_clean_setup",
+  "execution": "Ran PowerShell command found below",
+  "independent_reproduction": false,
+  "source_commit": "db8fa43b1b7c181c0add1a78f502caf52b646041",
+  "clean_checkout": true,
+  "source_url": "https://github.com/Jorodon/gradient-gators/commit/db8fa43b1b7c181c0add1a78f502caf52b646041",
+  "started_at": "2026-11-30T13:03:35-05:00",
+  "finished_at": "2026-11-30T13:04:09-05:00",
+  "timezone": "America/New_York",
+  "elapsed_seconds": 34,
+  "elapsed_scope": "PowerShell transcript start to end, including runner startup, training and evaluation; whole-second precision.",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.14.7",
+  "scientific_dependencies": {
+    "gymnasium": "1.4.0",
+    "numpy": "2.5.4",
+    "sb3-contrib": "2.9.2",
+    "stable-baselines3": "2.9.2",
+    "torch": "2.15.0"
+  },
+  "fresh_checkout": true,
+  "fresh_virtual_environment": true,
+  "include_system_site_packages": false,
+  "install_scope": "Fresh environment installed from requirements.txt",
+  "data_url": "https://github.com/Jorodon/gradient-gators/releases/download/recurrent-ppo-frozen-protocol-v1/recurrent_ppo_frozen_protocol_v1_data.zip",
+  "data_archive_sha256": "a4bb2e5a1d5ba4518ab8f526293c8457a110db440aaa17edd6e048e94ac88c71",
+  "data_archive_bytes": 8135224,
+  "command": "python -B -s -m src.training.run_research --data-root \"$DataRoot\" --output \"$Output\" --reward sparse --seed-slot 0 --smoke-steps 2000",
+  "reward": "sparse",
+  "seed_slot": 0,
+  "model_seed": 189707373,
+  "train_collection_size": 900,
+  "learning_collection_size": 100,
+  "evaluation_scenarios_per_checkpoint": 2,
+  "status_record": {
+    "check_only": false,
+    "consumed": 2000,
+    "evaluation_episodes": 4,
+    "evaluation_interactions": 1248,
+    "excluded": 80,
+    "mode": "smoke",
+    "optimized": 1920,
+    "optimizer_steps": 170,
+    "parameter_reload_matched": true,
+    "run_id": "recurrent_sparse_s0_29b55046",
+    "status": "complete",
+    "train_calls": 2
+  },
+  "checkpoints": [
+    {
+      "actual_steps": 0,
+      "excluded_steps": 0,
+      "file": "checkpoints/model_0.zip",
+      "nominal_steps": 0,
+      "optimized_steps": 0,
+      "optimizer_steps": 0,
+      "sha256": "460a0d5f79bd1b3c6c79ccde72fc47a77ad66b0776a4b9334c1231dfedd15868",
+      "train_calls": 0
+    },
+    {
+      "actual_steps": 2000,
+      "excluded_steps": 80,
+      "file": "checkpoints/model_2000.zip",
+      "nominal_steps": 2000,
+      "optimized_steps": 1920,
+      "optimizer_steps": 170,
+      "sha256": "7454eef3578b9dc4a650a36febfc38d109332cb94702669fa7a26946d78cd268",
+      "train_calls": 2
+    }
+  ],
+  "train_episode_starts": 23,
+  "train_episodes_completed": 22,
+  "evaluation_summary": [
+    {
+      "checkpoint": 0,
+      "episodes": 2,
+      "successes": 0,
+      "truncations": 2,
+      "return_sum": 0.0
+    },
+    {
+      "checkpoint": 2000,
+      "episodes": 2,
+      "successes": 0,
+      "truncations": 2,
+      "return_sum": 0.0
+    }
+  ],
+  "checks": {
+    "dependency_consistency": "passed",
+    "focused_tests_passed": 32,
+    "focused_subtests_passed": 11,
+    "focused_test_seconds": 5.48,
+    "construction": "passed, with zero environment reset/step, learning or evaluation calls",
+    "checkpoint_file_hashes": "passed",
+    "parameter_reload": "passed",
+    "batch_accounting": "passed",
+    "exposure_accounting": "passed",
+    "checkpoint_evaluation_joins": "passed",
+    "launcher_return": "success",
+    "repository_after_run": "clean"
+  },
+  "limitations": [
+    "Self-reproduction occured on the original machine.",
+    "Pipeline smoke only.",
+    "Both evaluated checkpoints had 0/2 successes; success rate is not a smoke acceptance criterion.",
+    "AULC and learning-threshold metrics are not applicable in smoke mode."
+  ]
+}
