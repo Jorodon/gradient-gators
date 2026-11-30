@@ -1,5 +1,7 @@
 # Reward Calibration Record
 
+This record describes the historical standard-PPO calibration. The neighboring benchmark and reward-pilot JSON files contain the inputs for that calibration, so they should not be used as configurations for the maintained recurrent runner. Although the frozen reward coefficients are still used, the current training settings and commands are in the [recurrent training guide](../../docs/research/recurrent_training.md). The pilot measurements below remain the results recorded during the earlier work.
+
 ## Issue
 #107 - Pilot Calibrate and Freeze Reward Coefficients
 No final held-out ID or OOD were used
