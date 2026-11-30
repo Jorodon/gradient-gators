@@ -1,8 +1,8 @@
 {
   "schema_version": "dashboard_reference_source_provenance_v4",
-  "prepared_utc": "2026-11-30T20:08:14.268180+00:00",
+  "prepared_utc": "2026-11-30T22:06:07.545925+00:00",
   "base_repository": "https://github.com/Jorodon/gradient-gators",
-  "base_revision": "6b230a1c44d00edabdc339aded87f9480a70cc64",
+  "base_revision": "0b6d9550bb2c9d72f0f3dbfe9c870f8a93be9f6f",
   "scope": "Verified combined research_support/dashboard_reference and docs/research/dashboard tree, excluding this manifest.",
   "supported_protocols": [
     "m4-common-ppo-v1",
@@ -28,8 +28,8 @@
     },
     {
       "path": "docs/research/dashboard/README.md",
-      "bytes": 3170,
-      "sha256": "bb53a4c03635ee3016da3d78c4a6a0a3040554ec8d144476101bab1fe29ba4b9"
+      "bytes": 3715,
+      "sha256": "e5efae2c7bb6ed7cfb5cb037d1445d080082ca3fb7cb76a9d561ef762186a72c"
     },
     {
       "path": "docs/research/dashboard/acceptance.json",
@@ -38,13 +38,13 @@
     },
     {
       "path": "docs/research/dashboard/integration.md",
-      "bytes": 27506,
-      "sha256": "ebe1e8f11fc416bb70102ff1323aa1cdc5f3617a9d8155af0d85b00ac7129675"
+      "bytes": 28812,
+      "sha256": "c25538e52e5615d321ccf04a45130d9eda6ad4b3cc9f7850981775b7cfc10d8c"
     },
     {
       "path": "docs/research/dashboard/recurrent_protocol.md",
-      "bytes": 8035,
-      "sha256": "080a6ef7034b3723aa222564d2eaa82fa0ba6f4b0e35f71ae15d6c20cfddb9c2"
+      "bytes": 8748,
+      "sha256": "89b3b3d5184b96e9c16767d2080895d95c3c12943fc6f75ad6204df2938650f0"
     },
     {
       "path": "docs/research/dashboard/replay_selection.json",
@@ -58,8 +58,8 @@
     },
     {
       "path": "research_support/dashboard_reference/README.md",
-      "bytes": 8993,
-      "sha256": "1800ab53bc3585273137c6bc8a2487948a865d701b2f057c62e911459280787c"
+      "bytes": 9604,
+      "sha256": "2532b5b462988d80abbfd5af4a2a496e80f7c237385f52c669fb0995d1306589"
     },
     {
       "path": "research_support/dashboard_reference/examples/bundle_manifest.json",
