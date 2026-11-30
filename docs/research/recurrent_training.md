@@ -52,7 +52,7 @@ reload without resetting or stepping an environment, training or evaluation:
 python -B -m src.training.run_research --data-root "$DataRoot" --output "$Output" --reward sparse --seed-slot 0 --check-only
 ```
 
-For an independent installation check, select a **new** output directory and run:
+For a clean-setup smoke check, select a **new** output directory and run:
 
 ```powershell
 python -B -m src.training.run_research --data-root "$DataRoot" --output "$Output" --reward sparse --seed-slot 0 --smoke-steps 2000
@@ -62,9 +62,15 @@ Unlike `--check-only`, this command trains. Smoke mode accepts 2,000–10,000 co
 interactions and evaluates the initial and final policies on two fixed
 learning-validation scenarios. Its four evaluation cases check the pipeline;
 they are not primary research results and learning-threshold metrics are inapplicable.
-Record the command, revision, installation details, status and output location for
-independent reproduction. Matching versions does not guarantee identical training
-across machines.
+Record the command, revision, installation details, status and output location,
+including who performed the check. Matching versions does not guarantee identical
+training across machines.
+
+A run of this type was completed on 11/30/26 from a fresh checkout and new
+virtual environment using the published data. It completed 2,000 consumed steps,
+two training updates and four evaluation episodes, and the saved parameters
+matched after reload. The [self-reproduction receipt](studies/recurrent_ppo_frozen_protocol_v1/self_reproduction.json)
+records the exact revision, dependencies and accounting. 
 
 ## Frozen settings and checkpoints
 

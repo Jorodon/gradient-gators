@@ -98,6 +98,6 @@
     }
   ],
   "scientific_boundary": "Completed frozen primary. Final results are reporting evidence, not follow-up protocol-selection data.",
-  "reproduction_status": "source_inspection_verified; portable_training_setup_and_independent_reproduction_pending",
-  "application_status": "one_folder_data_loading_verified; remaining_view_and_browser_acceptance_under_existing_dashboard_issues"
+  "reproduction_status": "source_inspection_verified; maintained_training_setup_and_author_self_reproduction_passed; independent_reproduction_not_performed",
+  "application_status": "one_folder_loading_and_saved_result_views_integrated; recorded_browser_acceptance_in_docs/research/dashboard/acceptance.json"
 }
