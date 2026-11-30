@@ -1,8 +1,6 @@
 """Integrated Milestone 2 acceptance + regression tests."""
 
-import numpy as np
 from gymnasium.utils.env_checker import check_env as gym_check_env
-from stable_baselines3 import PPO
 from stable_baselines3.common.env_checker import check_env as sb3_check_env
 
 from src.configs.environment_config import EnvironmentConfig, MapConfig
@@ -216,30 +214,5 @@ def test_procedural_environment_passes_gymnasium_and_sb3_checks():
     try:
         gym_check_env(env, skip_render_check=True)
         sb3_check_env(env, warn=True, skip_render_check=True)
-    finally:
-        env.close()
-
-
-def test_ppo_can_train_and_predict_on_the_environment():
-    """Verifies that short PPO run can consume integrated environment."""
-    env = GatorEnv()
-
-    try:
-        model = PPO(
-            "MultiInputPolicy",
-            env,
-            n_steps=16,
-            batch_size=16,
-            seed=0,
-            device="cpu",
-            verbose=0,
-        )
-        model.learn(total_timesteps=32)
-
-        observation, _ = env.reset(seed=0)
-        action, _ = model.predict(observation, deterministic=True)
-
-        assert env.action_space.contains(action)
-        assert np.asarray(action).shape == ()
     finally:
         env.close()

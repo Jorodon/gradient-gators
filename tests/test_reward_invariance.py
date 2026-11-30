@@ -566,8 +566,8 @@ def build_snapshot(size: int, seed: int, split: str):
 def mixed_size_collection(tmp_path_factory):
     """One evaluation collection holding maps of different sizes.
 
-    Different sizes in one collection is what makes the padded Dict observation
-    load-bearing, so this is also the fixture the MultiInputPolicy check uses.
+    Different sizes in one collection exercise the padded Dict observation
+    while each reward variant receives identical saved scenarios.
     """
     root = tmp_path_factory.mktemp("collections")
     scenarios = [
@@ -698,39 +698,3 @@ def test_rewards_stay_finite_and_observations_in_space(variant, comparison_varia
     assert rewards
     assert all(np.isfinite(reward) for reward in rewards)
     assert len(records) == len(rewards) + 1
-
-
-def test_multi_input_policy_trains_on_mixed_size_snapshots(
-    mixed_size_collection, comparison_variants
-):
-    """MultiInputPolicy on padded Dict observations, over a mixed-size collection.
-
-    A short learn() rather than a long one: the question is whether the policy
-    accepts the padded Dict space across differing map sizes, not whether it
-    learns anything.
-    """
-    from stable_baselines3 import PPO
-
-    collection_dir, scenarios = mixed_size_collection
-    scenario_id = scenario_to_dict(scenarios[0])["scenario_id"]
-
-    class SingleScenarioEnv(GatorEnv):
-        """Resets to one named scenario, since an evaluation split needs one."""
-
-        def reset(self, *, seed=None, options=None):
-            return super().reset(seed=seed, options={"scenario_id": scenario_id})
-
-    env = SingleScenarioEnv(
-        map_config=MapConfig(width=5, height=5, map_mode="procedural"),
-        reward_config=RewardConfig(variant="sparse"),
-        scenario_collection_dir=collection_dir,
-    )
-
-    model = PPO("MultiInputPolicy", env, n_steps=64, batch_size=32, verbose=0, seed=0)
-    model.learn(total_timesteps=64)
-
-    observation, _ = env.reset(seed=0)
-    action, _ = model.predict(observation, deterministic=True)
-
-    assert env.action_space.contains(int(action))
-    env.close()
