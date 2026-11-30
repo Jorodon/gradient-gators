@@ -11,7 +11,7 @@ from src.environment.action_space import Action
 from src.environment.gator_env import GatorEnv
 from src.environment.map import GameMap, Tile, load_map_from_file
 
-MAP_DIR = Path(__file__).resolve().parents[1] / "src" / "environment" / "maps"
+MAP_DIR = Path(__file__).resolve().parents[2] / "src" / "environment" / "maps"
 
 
 def hazard_at(*positions, width=5, height=3, start=(0, 1), goal=(4, 1), kind="damage"):

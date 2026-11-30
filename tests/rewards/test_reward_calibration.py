@@ -12,7 +12,7 @@ from src.rewards.transition_context import (
 
 
 CANDIDATES_PATH = (
-    Path(__file__).resolve().parents[1]
+    Path(__file__).resolve().parents[2]
     / "configs"
     / "reward_calibration"
     / "pilot_candidates.json"
@@ -21,7 +21,7 @@ CANDIDATES_PATH = (
 #verifies progress shaping and PPO use same discount factor
 def test_pilot_progress_gamma_matches_ppo_gamma():
     candidates = json.loads(CANDIDATES_PATH.read_text(encoding="utf-8"))
-    protocol_path = Path(__file__).resolve().parents[1] / "configs/recurrent_protocol.json"
+    protocol_path = Path(__file__).resolve().parents[2] / "configs/recurrent_protocol.json"
     ppo_gamma = json.loads(protocol_path.read_text(encoding="utf-8"))["ppo"]["gamma"]
 
     for candidate in candidates.values():

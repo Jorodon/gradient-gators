@@ -6,16 +6,12 @@ scenario, same actions, same dynamics, same damage, same observations, same
 termination - different scores. These tests are what makes that claim checkable
 rather than asserted.
 
-How it stays valid as variants land
+How it covers registered and future variants
 -----------------------------------
-Only `sparse` has a calculator today, so comparing "across variants" would be a
-comparison of one trace against itself and would pass vacuously. So the suite
-runs over every registered variant *plus* a deliberately hostile stub standing
-in for each declared-but-unimplemented variant. The stubs read different parts
-of the transition and return wildly different finite values, which is what makes
-the invariance assertion bite right now. When a real calculator is registered it
-simply replaces its stub, and this file needs no edit - so these tests gate the
-reward PRs rather than trailing them.
+All five declared variants have registered calculators. The suite compares their
+real traces. It also retains deliberately different stub scores for a declared
+variant that has no implementation, so a future missing variant does not reduce
+the invariance comparison to one trace against itself.
 
 `test_every_declared_variant_has_a_calculator` skips with the names of the
 variants currently standing on stubs, so CI output never implies more coverage
@@ -23,9 +19,8 @@ than exists.
 
 What counts as a reward-related output
 --------------------------------------
-`REWARD_INFO_KEYS` is the set of info keys allowed to differ. It is empty today:
-`info` carries no reward metadata, because reward is returned separately. Every
-other info key is compared, including keys added later. That direction is
+`REWARD_INFO_KEYS` permits `reward_components` to differ because it describes
+scoring. Every other info key is compared, including keys added later. That direction is
 deliberate - a new non-reward key is covered automatically, and a new *reward*
 key makes these tests fail until someone adds it to the set on purpose.
 """
@@ -55,8 +50,7 @@ from src.rewards.registry import (
     registered_variants,
 )
 
-# Info keys permitted to differ between variants. Empty on purpose: see the
-# module docstring. Adding a key here is a deliberate statement that it is
+# Info keys permitted to differ between variants. Adding a key here states it is
 # reward metadata and not part of the simulation.
 REWARD_INFO_KEYS: frozenset[str] = frozenset({"reward_components"})
 

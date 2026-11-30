@@ -9,7 +9,7 @@ from src.environment.gator_env import GatorEnv
 from src.environment.map import GameMap, Tile, load_map_from_file
 
 MVP_MAP_PATH = (
-    Path(__file__).resolve().parents[1]
+    Path(__file__).resolve().parents[2]
     / "src"
     / "environment"
     / "maps"

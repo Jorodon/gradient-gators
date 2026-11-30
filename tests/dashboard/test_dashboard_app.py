@@ -21,7 +21,7 @@ from src.evaluation.dashboard_app import (
 
 def run_saved_dashboard(root: str) -> AppTest:
     """Runs integrated dashboard against a saved results directory."""
-    dashboard_path = Path(__file__).resolve().parents[1] / "dashboard.py"
+    dashboard_path = Path(__file__).resolve().parents[2] / "dashboard.py"
     app = AppTest.from_file(dashboard_path, default_timeout=20)
     app.run()
     app.radio[0].set_value("SAVED RESULTS").run()
@@ -558,7 +558,7 @@ def test_replay_html_preserves_payload_without_executable_recorded_text():
     binding = dict(fixture=True, selection={"scenario_id": recorded_text}, frames=[{"step": 0}])
     document = _replay_html(binding, "render-one", {"textColor": "#f1f5fb", "secondaryBackgroundColor": "#223b64", "primaryColor": "#fa4616"})
     embedded = re.search(r'<script id="recorded-data" type="application/json">(.*?)</script>', document, re.S)
-    viewer = Path(__file__).resolve().parents[1] / "research_support" / "dashboard_reference" / "viewer"
+    viewer = Path(__file__).resolve().parents[2] / "research_support" / "dashboard_reference" / "viewer"
 
     assert recorded_text not in document
     assert "\\u003c/script>" in embedded.group(1)

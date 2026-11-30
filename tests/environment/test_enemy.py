@@ -21,7 +21,7 @@ from src.environment.enemy import (
 from src.environment.gator_env import GatorEnv
 from src.environment.map import GameMap, Tile, load_map_from_file
 
-MAP_DIR = Path(__file__).resolve().parents[1] / "src" / "environment" / "maps"
+MAP_DIR = Path(__file__).resolve().parents[2] / "src" / "environment" / "maps"
 
 
 def open_map(width: int, height: int, *, start=(0, 0), goal=None) -> GameMap:

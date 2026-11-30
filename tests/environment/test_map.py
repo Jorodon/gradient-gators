@@ -3,7 +3,7 @@ from pathlib import Path
 from src.environment.map import GameMap, load_map_from_file
 
 
-MAP_DIR = Path(__file__).parent.parent / "src" / "environment" / "maps"
+MAP_DIR = Path(__file__).parent.parent.parent / "src" / "environment" / "maps"
 
 
 def test_load_mvp_map():
