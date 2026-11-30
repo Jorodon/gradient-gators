@@ -48,6 +48,8 @@ Expected output is `goal True False True`: the goal ends the episode, the time l
 
 ## Inspect saved results
 
+With the virtual environment active, run the project-root launcher from the repository root:
+
 ```powershell
 python -m streamlit run dashboard.py
 ```
