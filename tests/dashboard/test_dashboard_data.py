@@ -567,7 +567,7 @@ def test_structured_bundle_loads_replay_bindings_and_reports_missing_worlds():
     from research_support.dashboard_reference.readers.bundle_paths import BundleIndex
 
     fixture_root = (
-        Path(__file__).parent.parent
+        Path(__file__).parent.parent.parent
         / "research_support"
         / "dashboard_reference"
         / "tests"

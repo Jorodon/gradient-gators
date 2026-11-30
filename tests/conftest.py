@@ -19,7 +19,7 @@ def action_space():
     """Provide the project's shared movement action space.
 
     Returns:
-        gymnasium.spaces.Discrete: The four-direction movement space.
+        gymnasium.spaces.Discrete: Four movement directions plus WAIT.
     """
     return ACTION_SPACE
 

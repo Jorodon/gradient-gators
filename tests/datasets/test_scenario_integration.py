@@ -245,53 +245,6 @@ def test_five_seed_slot_schedule_integrity(tmp_path):
     assert schedule["slot_orders"] == second_schedule["slot_orders"]
 
 
-def test_frozen_schedule_loads_all_five_seed_slots(tmp_path, monkeypatch):
-    collection = make_collection(tmp_path)
-    slot_seeds = {
-        0: 101,
-        1: 202,
-        2: 303,
-        3: 404,
-        4: 505,
-    }
-
-    schedule_path = write_training_schedule(
-        collection,
-        tmp_path / "all-slots-schedule.json",
-        slot_seeds,
-    )
-
-    manifest = load_collection_manifest(collection)
-    schedule = load_training_schedule(schedule_path, manifest)
-
-    def unexpected_generation(*args, **kwargs):
-        raise AssertionError("Frozen training regenerated a map")
-
-    monkeypatch.setattr(
-        "src.environment.gator_env.generate_map",
-        unexpected_generation,
-    )
-
-    for slot in range(5):
-        env = GatorEnv(
-            map_config=MapConfig(map_mode="procedural"),
-            scenario_collection_dir=collection,
-            scenario_schedule_path=schedule_path,
-            model_seed_slot=slot,
-        )
-
-        try:
-            order = schedule["slot_orders"][str(slot)]
-
-            for episode_index, expected_id in enumerate(order):
-                _, info = env.reset()
-
-                assert info["scenario_id"] == expected_id
-                assert info["episode_index"] == episode_index
-                assert env._active_scenario_id == expected_id
-
-        finally:
-            env.close()
 
 def test_frozen_schedule_loads_all_five_seed_slots(tmp_path, monkeypatch):
     collection = make_collection(tmp_path)

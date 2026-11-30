@@ -344,7 +344,7 @@ def release_artifacts():
 
     from src.evaluation.dashboard_data import load_dashboard_artifacts
 
-    root = Path(__file__).resolve().parents[1] / RELEASE_DIR / "recurrent_ppo_frozen_protocol_v1_results"
+    root = Path(__file__).resolve().parents[2] / RELEASE_DIR / "recurrent_ppo_frozen_protocol_v1_results"
 
     if not root.is_dir() or not any(root.iterdir()):
         pytest.skip(f"frozen study release not downloaded to {RELEASE_DIR}")

@@ -1,72 +1,21 @@
-# Research dashboard reference
+# Research dashboard
 
-**Streamlit remains the application.** This package supplies readers, metric calculations, a saved-episode player and offline checks for the team's existing dashboard. It does not replace that dashboard or complete its integration.
+The Streamlit dashboard uses saved research results to show how the policies performed and recorded episodes to show what happened during evaluation. It reads these files, calculates metrics and displays episodes using the readers, metric helpers and grid player in [`research_support/dashboard_reference`](../../../research_support/dashboard_reference/README.md). Since the dashboard works from saved records, opening it does not train a policy, load model weights or step an environment.
 
-The integration reference is `develop` commit `e1a13b32c0149376a9cd8f07e044237241a937d1`. At that revision, the existing loader has summary-file precedence, incomplete trace identities, mixed-checkpoint defaults and undisplayed learning metrics.
+After following the [project setup](../../../README.md), run `python -m streamlit run dashboard.py` from the repository root. In **Data**, choose **Download a published study**, select the frozen recurrent study and download its results. Include replay worlds if you want to play the recorded episodes on a map. The [integration guide](integration.md) explains the six tabs, where downloads go, which input formats are supported, and how to export results and check the dashboard.
 
-## How the parts fit
+## Evidence and comparison
 
-```text
-Saved experiment outputs + explicitly downloaded releases
-  -> readers: verify identities, hashes and coverage
-  -> common records + exported scientific metrics
-  -> Streamlit: filters, charts, tables, conclusions and exports
-       -> validated saved frames -> grid player
-```
+The published recurrent study and the historical development cohort use different protocols, so their data stays separate. The [protocol reference](recurrent_protocol.md) explains the 2M recurrent and 1M historical transport contracts, while the [integration guide](integration.md#authentic-reference-cohort) describes the separate four-checkpoint, 500k development example. Repeated evaluation during development does not turn those results into held-out final evidence.
 
-Python validates evidence; metric exporters calculate scientific results; Streamlit owns selection state; JavaScript displays saved frames. No dashboard action trains a policy, loads model weights, steps an environment or changes evidence. The player neither fetches arbitrary files nor validates simulator physics. Use a component API supported by the project's installed Streamlit version; see the [official component documentation](https://docs.streamlit.io/develop/concepts/custom-components).
+Each result keeps the reward, training seed, evaluation collection, checkpoint and evaluation mode it came from. When a measurement is missing, the dashboard leaves it unavailable. Each training seed represents an independent policy; evaluating repeated scenarios or sampling more actions does not create additional training seeds. Task completion and safety can be compared across rewards, but raw return should only be compared within the same reward formula and scale.
 
-The repository contains code, schemas, synthetic metadata examples and a small authentic test fixture. Obtain the relevant release links from **@jorodons**, create `docs/research/dashboard/downloaded_releases/` at the repository root and extract the downloads while preserving their bundled top-level folders and manifest IDs. The results bundle is required for full numerical acceptance, measured worlds for spatial replay, and synthetic examples for developer checks. A missing world disables affected spatial replay; available numerical evidence remains readable. [Integration and evidence](integration.md) explains the release layout, exact dataset scope and checks. [Code guide](../../../research_support/dashboard_reference/README.md) explains each reusable file.
+The repository contains code, schemas, metadata examples and a small authentic case/trace fixture. The full result bundles and measured replay worlds are downloaded separately. With only the results, you can still use the numerical views, although spatial replay is unavailable for episodes whose worlds are missing. Synthetic examples are used to check software behavior; they do not fill gaps in measured evidence. The [publication manifest](../studies/recurrent_ppo_frozen_protocol_v1/publication_manifest.json) identifies the frozen study's downloads and checksums.
 
-## Keep loading simple
+## Maintenance and history
 
-Extend the existing artifact-directory input and optional `GATOR_DASHBOARD_DATA_DIR` setting. The user selects the common download directory in Streamlit. No database, registration service, second server, frontend build system or automatic downloader is required. One in-memory result structure and the existing Streamlit cache/session state are enough.
+The [code guide](../../../research_support/dashboard_reference/README.md) explains the reusable interfaces and offline checks. Portable artifact IDs, original source hashes and adapted-file hashes refer to different things and must stay distinct. Existing protocol IDs, collection identities and hash namespaces are kept because the saved evidence depends on them.
 
-Accept either that common download directory or a specific bundle directory. If the selected directory contains `bundle_manifest.json`, read that bundle and resolve sibling world releases from its parent. Otherwise inspect only immediate children for supported manifests and let the user choose a study; do not crawl unrelated directories or automatically pool studies. Preserve support for the existing selected CSV directory. Unsupported formats get a specific message; additional historical adapters can be added only when needed.
+The [reference verification record](../../../research_support/dashboard_reference/test_results.md) and [application acceptance receipt](acceptance.json) describe what was checked at their recorded revisions, so they do not certify later changes. Earlier integration planning used commit `e1a13b32c0149376a9cd8f07e044237241a937d1`. The current application and [integration guide](integration.md) describe how that workflow is implemented.
 
-The interface should distinguish **Mock examples** from **Saved results**. Preserve existing PILOT/REAL loader compatibility; identify development/final phase from the records, not an assumption that REAL means final. Results tables and curves require the results download; map playback additionally requires the world download. The synthetic world release is for developer tests, not required to view measured results.
-
-This is the agreed integration behavior for the issues. Copying the reference package alone does **not** make the current Streamlit app understand JSON bundles. Keep the existing app and views; the ten issues are work items, not ten new pages.
-
-## Presentation rules
-
-- Declare checkpoint/budget, dataset identity, evaluation mode, reward definition and seed scope. Keep endpoint and learning-history views distinct.
-- Keep measured/synthetic origin separate from development/final phase. Repeated DEV evaluation is not final ID evidence.
-- Show successes/completed and completed/expected. Missing is not zero. Training seeds are independent policies; repeated scenarios or action draws are not.
-- Compare task/safety measures across rewards. Compare raw return only within a specified reward definition and scale.
-- Preserve units and denominators: HP damage, pooled invalid actions/transitions, mean episode invalid fraction, safe successes/all episodes and success-conditional metrics answer different questions.
-- Display versioned exporter statistics. Browser code must not silently recalculate confidence intervals, filtered Holm families, learning area or thresholds.
-- Select scientific rules by the declared supported protocol. The historical protocol retains TRAIN300 and a 1M endpoint; the recurrent protocol uses TRAIN900 and a 2M endpoint with seven learning checkpoints. Both retain 100 learning-validation worlds, 200 per final condition and primary slot0 matched replay. See [protocols and recurrent export](recurrent_protocol.md). Do not weaken historical validators or infer a protocol from an experiment name.
-- Keep final robustness unavailable until accepted final outputs exist. Match scenarios across rewards within a condition, not across unrelated ID/OOD collections.
-- Preserve author, date, evidence cutoff, supporting records, limitations and superseded status for conclusions. New data does not silently rewrite interpretations.
-
-## Views and ownership
-
-| View | Purpose | Issue boundary |
-|---|---|---|
-| Shared evidence/selection | Identity, coverage, capabilities and common filters | DASH-01 and DASH-04 |
-| Results | Comparable success/safety/routing metrics, seed points and exact counts | DASH-02 producer summaries; DASH-05 UI |
-| Learning | Checkpoint curves, AULC, threshold attainment, censoring and completeness | DASH-02 producer curves; DASH-06 UI |
-| Robustness | ID/four OOD conditions, per-seed coverage and exported qualification | DASH-07 |
-| Replay | Reset/post-action frames, geometry, HP/enemies/events; synchronized comparison optional | DASH-03 joins; DASH-09 player integration |
-| Evidence/conclusions | Configuration, provenance, authored findings and exports | DASH-08 |
-| Acceptance | Data checks, browser consistency and onboarding | DASH-10 |
-
-Obtain the foundation commit and relevant release links from @jorodons. Checkout-only UI/contracts can be developed using small fixtures, while full numerical and spatial acceptance require the appropriate downloads. Both technical and beginner-friendly drafts describe the same ten issues.
-
-## Names and identities
-
-Use lowercase `snake_case` for new files, folders and stable experiment IDs, including acronyms (`ppo`, `lstm`). Do not name experiments after a milestone. Keep friendly labels separately.
-
-| Purpose | Example |
-|---|---|
-| Experiment ID | `entropy_0_01_experiment` |
-| Recurrence family | `recurrent_ppo_experiment` |
-| Distinct combined study | `recurrent_ppo_maps900_complete_episode_experiment` |
-| Display label | `Efficiency with entropy 0.01` |
-| Condition path | `conditions/efficiency/` |
-| Internal bundle ID | `dashboard_recorded_results_v1` |
-
-Bundle IDs identify folders and manifest references; they do not determine GitHub release titles, tags or published asset names. Encode decimal values as `0_01` in IDs and `0.01` in labels. Keep reward, entropy, collector, map count, seeds, budget, checkpoint and evaluation mode in explicit metadata; do not infer them from names.
-
-Historical job/collection IDs, canonical-hash domains, protocol IDs and the legacy `m4-results-v1` alias remain unchanged inside sealed evidence. Renaming them could break joins or the frozen matched-scenario rule. GitHub's `Milestone 4` remains organizational metadata. A `source_ref` contains a logical producer ID, relative artifact path and SHA-256; the caller supplies its own local root at runtime.
+Use lowercase `snake_case` for new stable experiment and bundle IDs, and give them separate display labels. A new scientific design needs explicit protocol support because changing an experiment's name does not change its scientific contract. Keep old release identities intact and give corrected evidence a new version.

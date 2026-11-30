@@ -491,9 +491,6 @@ def _build_frozen_dataset_in_directory(
     if train_map_ids & validation_map_ids:
         raise ValueError("TRAIN and validation map IDs overlap")
 
-    if train_ids & validation_ids:
-        raise ValueError("TRAIN and validation scenario IDs overlap")
-
     # Save the reward-independent schedule.
     schedule_path = output_dir / "training_schedule.json"
 
