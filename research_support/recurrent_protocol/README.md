@@ -1,6 +1,6 @@
 # Frozen recurrent protocol source reference
 
-This folder provides a small source-verification utility and the recorded software inventory for `recurrent_ppo_frozen_protocol_v1`. The scientific implementation is supplied in the separate source release asset; it is not duplicated into the application's current `src/` tree.
+This folder provides a small source-verification utility and the recorded software inventory for `recurrent_ppo_frozen_protocol_v1`. The source release preserves the implementation used by the published study. The maintained training entry point is described in [recurrent training](../../docs/research/recurrent_training.md).
 
 ## Files
 
@@ -24,8 +24,8 @@ The source archive is an auditable implementation reference. Its scientific modu
 
 ## Reproduction status
 
-The frozen study completed, and its results and saved replay were verified by the producer. Publication checks verify source identities and saved data, not fresh-machine training reproduction. This package does not yet supply a qualified portable campaign launcher or a verified dependency-installation recipe. Do not run an archived controller as a substitute.
+The frozen study completed, and its results and saved replay were verified by the producer. Publication checks verify source identities and saved data, not fresh-machine training reproduction. The maintained runner supplies explicit data/output paths, pinned scientific dependencies and construction-only and bounded smoke modes. It runs one policy at a time; it does not replace the archived campaign controller or its final evaluation/export process.
 
-Issue #115 remains responsible for a portable setup and separately documented bounded reproduction: resolve supported dependencies, isolate frozen source imports, supply data/output paths explicitly, verify model loading and environment behavior, and record another reviewer's result. No full-study retraining is required merely to verify publication integrity. Preserve the original protocol when qualifying that path.
+Issue #115 still requires an independently recorded bounded reproduction, including dependency installation and environment behavior. A successful source or construction check alone does not meet that requirement. No full-study retraining is required merely to verify publication integrity.
 
 For saved-results browsing, use the existing dashboard's results/worlds bundles and one-folder loading workflow; neither this source asset nor model weights are required.
