@@ -1,0 +1,16 @@
+/* Scoped styles for the recorded-state grid. */
+[data-recorded-grid] { color: var(--replay-text, #f1f5fb); background: var(--replay-background, #15284a); font: 14px/1.5 system-ui, sans-serif; padding: .75rem; }
+[data-recorded-grid] p { margin: .65rem 0; }
+[data-recorded-grid] .actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+[data-recorded-grid] button { border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: .5rem; background: var(--replay-surface, #223b64); color: inherit; font: inherit; padding: .4rem .75rem; cursor: pointer; }
+[data-recorded-grid] button:hover { border-color: var(--replay-accent, #fa4616); }
+[data-recorded-grid] button:focus-visible, [data-recorded-grid] input:focus-visible, [data-recorded-grid] summary:focus-visible { outline: 2px solid var(--replay-accent, #fa4616); outline-offset: 3px; }
+[data-recorded-grid] input[type=range] { min-width: 8rem; flex: 1; accent-color: var(--replay-accent, #fa4616); }
+[data-recorded-grid] .gridDrawing { max-width: 36rem; overflow: auto; margin-block: .75rem; }
+[data-recorded-grid] .gridDrawing > svg { display: block; width: 100%; height: auto; }
+[data-recorded-grid] .gridLegend { display: flex; flex-wrap: wrap; gap: .5rem 1rem; list-style: none; padding: 0; margin: .65rem 0; }
+[data-recorded-grid] .gridLegend li { display: flex; align-items: center; gap: .35rem; }
+[data-recorded-grid] .gridLegend svg { display: block; width: 1.25rem; height: 1.25rem; flex: none; }
+[data-recorded-grid] details { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: .5rem; padding: .65rem .75rem; }
+[data-recorded-grid] summary { cursor: pointer; }
+[data-recorded-grid] pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: .65rem; border-radius: .5rem; background: var(--replay-surface, #223b64); font-size: .8rem; }
