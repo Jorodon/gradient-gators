@@ -9,7 +9,7 @@ In the completed frozen study, sparse, efficiency, safety, balanced and progress
 Use Git and **Python 3.14.7**, the recorded study version. Run the commands from the repository root. The examples below use PowerShell:
 
 ```powershell
-git clone --branch develop https://github.com/Jorodon/gradient-gators.git
+git clone --branch main https://github.com/Jorodon/gradient-gators.git
 cd gradient-gators
 python --version
 python -m venv .venv
